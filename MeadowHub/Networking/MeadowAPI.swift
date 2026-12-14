@@ -36,10 +36,10 @@ struct MeadowAPI: Sendable {
         try await client.post("devices/hasDeviceProfile", body: ["email": email])
     }
 
-    /// Emails the activation code for the Meadow identified by `registrationToken`.
+    /// Emails the activation code (code only, no link) for the Meadow identified by `registrationToken`.
     func requestActivationCode(email: String, registrationToken: String) async throws -> ActivationAuthCodeResponse {
         try await client.post(
-            "devices/activationAuthToken",
+            "devices/activationAuthCode",
             body: ["email": email, "registrationToken": registrationToken]
         )
     }
