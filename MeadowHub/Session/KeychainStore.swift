@@ -6,7 +6,7 @@
 import Foundation
 import Security
 
-/// Stores the auth token in the Keychain (this device only, after first unlock).
+/// Stores the auth token and KEK in the Keychain (this device only, after first unlock).
 nonisolated enum KeychainStore {
     private static let service = "so.meadow.MeadowHub"
     private static let authTokenAccount = "authToken"
@@ -17,6 +17,25 @@ nonisolated enum KeychainStore {
             if let newValue { save(newValue, account: authTokenAccount) } else { delete(account: authTokenAccount) }
         }
     }
+
+    /// The user's key-encryption key (base64) and its id, saved at login like
+    /// the Android app does, so encrypted media opens without the network.
+    static var kek: String? {
+        get { read(account: kekAccount) }
+        set {
+            if let newValue { save(newValue, account: kekAccount) } else { delete(account: kekAccount) }
+        }
+    }
+
+    static var kekId: String? {
+        get { read(account: kekIdAccount) }
+        set {
+            if let newValue { save(newValue, account: kekIdAccount) } else { delete(account: kekIdAccount) }
+        }
+    }
+
+    private static let kekAccount = "kek"
+    private static let kekIdAccount = "kekId"
 
     private static func baseQuery(account: String) -> [String: Any] {
         [

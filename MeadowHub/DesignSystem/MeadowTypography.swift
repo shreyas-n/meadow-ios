@@ -60,6 +60,8 @@ extension MeadowTextStyle {
     static let title3 = MeadowTextStyle(size: 20, lineHeight: 25, weight: .medium, relativeTo: .title3)
     static let bodyMedium = MeadowTextStyle(size: 17, lineHeight: 22, weight: .medium, relativeTo: .body)
     static let bodyRegular = MeadowTextStyle(size: 17, lineHeight: 22, weight: .regular, relativeTo: .body)
+    /// "Web/footnote1 regular": sync caption, tile dates, note previews.
+    static let footnote1 = MeadowTextStyle(size: 15, lineHeight: 17, weight: .regular, relativeTo: .subheadline)
     static let footnote = MeadowTextStyle(size: 13, lineHeight: 18, weight: .regular, relativeTo: .footnote)
 }
 

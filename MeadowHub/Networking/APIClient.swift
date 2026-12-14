@@ -44,8 +44,8 @@ final class APIClient: Sendable {
         self.session = URLSession(configuration: configuration)
     }
 
-    func get<Response: Decodable>(_ path: String) async throws -> Response {
-        try await send("GET", path, body: Optional<EmptyBody>.none)
+    func get<Response: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> Response {
+        try await send("GET", path, query: query, body: Optional<EmptyBody>.none)
     }
 
     func post<Response: Decodable>(_ path: String, body: some Encodable) async throws -> Response {
@@ -59,9 +59,14 @@ final class APIClient: Sendable {
     private func send<Response: Decodable>(
         _ method: String,
         _ path: String,
+        query: [String: String] = [:],
         body: (some Encodable)?
     ) async throws -> Response {
-        var request = URLRequest(url: baseURL.appending(path: path))
+        var url = baseURL.appending(path: path)
+        if !query.isEmpty {
+            url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token = tokenProvider() {

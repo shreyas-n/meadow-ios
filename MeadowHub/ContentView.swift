@@ -36,7 +36,8 @@ private struct OnboardingNavigation: View {
         NavigationStack(path: $flow.path) {
             Group {
                 if let user = session.user {
-                    LoggedInView(user: user)
+                    HomeView(user: user, session: session)
+                        .id(user.id)
                 } else {
                     WelcomeView()
                 }

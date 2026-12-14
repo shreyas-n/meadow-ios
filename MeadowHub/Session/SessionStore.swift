@@ -20,11 +20,15 @@ final class SessionStore {
 
     let api = MeadowAPI(client: APIClient(tokenProvider: { KeychainStore.authToken }))
 
+    /// The user's KEK and decrypted media. Lives as long as the session.
+    let vault: MediaVault
+
     private static let cachedUserKey = "session.user"
 
     /// Decides the launch state from what's on disk, so the first frame is
     /// already the right screen, with or without a connection.
     init() {
+        vault = MediaVault(api: api)
         if KeychainStore.authToken == nil {
             state = .signedOut
         } else if let cached = Self.cachedUser {
@@ -53,6 +57,10 @@ final class SessionStore {
             // Ignore the answer if the user signed out or in meanwhile.
             guard KeychainStore.authToken == token else { return }
             setUser(session.user)
+            // Sessions from before the KEK was saved at login.
+            if KeychainStore.kek == nil {
+                Task { [vault] in _ = try? await vault.refreshKEK() }
+            }
         } catch let error as APIError where error.isUnauthorized {
             guard KeychainStore.authToken == token else { return }
             signOut()
@@ -63,11 +71,22 @@ final class SessionStore {
 
     func signIn(_ auth: AuthResponse) {
         KeychainStore.authToken = auth.authToken
+        KeychainStore.kek = nil
+        KeychainStore.kekId = nil
         setUser(auth.user)
+        // Like the Android app: fetch the KEK once at login and keep it. If this
+        // fails (offline), MediaVault fetches it the first time it's needed.
+        Task { [vault] in
+            await vault.reset()
+            _ = try? await vault.refreshKEK()
+        }
     }
 
     func signOut() {
         KeychainStore.authToken = nil
+        KeychainStore.kek = nil
+        KeychainStore.kekId = nil
+        Task { [vault] in await vault.reset() }
         UserDefaults.standard.removeObject(forKey: Self.cachedUserKey)
         state = .signedOut
     }

@@ -30,6 +30,59 @@ struct MeadowAPI: Sendable {
         try await client.post("sessions/webHandoff", body: EmptyBody())
     }
 
+    // MARK: Home (same calls as meadow-web /app)
+
+    func recents(timeZone: String = TimeZone.current.identifier) async throws -> RecentsResponse {
+        try await client.get("sessions/recents", query: ["timeZone": timeZone])
+    }
+
+    func statSummary() async throws -> StatSummary {
+        try await client.get("sessions/statSummary")
+    }
+
+    func syncStatus() async throws -> DeviceSyncStatus? {
+        let response: DeviceSyncStatusResponse = try await client.get("devices/user/profiles/meadowV1/syncStatus")
+        return response.deviceSyncStatus
+    }
+
+    /// `publicKey` is a base64 SPKI the KEK gets encrypted to.
+    func retrieveKEK(publicKey: String) async throws -> KEKResponse {
+        try await client.post("sessions/retrieveKEK", body: ["publicKey": publicKey])
+    }
+
+    func workoutGpx(workoutId: String) async throws -> WorkoutGpxResponse {
+        try await client.get("fitness/workouts/\(workoutId)/gpx")
+    }
+
+    // MARK: Media
+
+    func mediaList(cursor: String?) async throws -> MediaListResponse {
+        try await client.get("media", query: ["cursor": cursor ?? ""])
+    }
+
+    func thumbnailURL(mediaId: String) async throws -> MediaURLResponse {
+        try await client.get("media/\(mediaId)/thumbnailUrl")
+    }
+
+    func mediaURL(mediaId: String) async throws -> MediaURLResponse {
+        try await client.get("media/\(mediaId)/url")
+    }
+
+    func createMediaDecryptionKey(mediaId: String) async throws -> MediaDecryptionKeyResponse {
+        try await client.post("media/\(mediaId)/decryptedUrl/key", body: EmptyBody())
+    }
+
+    func startMediaDecryption(mediaId: String, encryptedDek: String, instantDownload: Bool) async throws -> DecryptedMediaURLResponse {
+        try await client.post(
+            "media/\(mediaId)/decryptedUrl",
+            body: StartDecryptionBody(encryptedDek: encryptedDek, instantDownload: instantDownload)
+        )
+    }
+
+    func decryptedMediaStatus(mediaId: String, instantDownload: Bool) async throws -> DecryptedMediaURLResponse {
+        try await client.get("media/\(mediaId)/decryptedUrl", query: instantDownload ? ["instantDownload": "1"] : [:])
+    }
+
     // MARK: Device activation (same calls as meadow-web /app/activation/*)
 
     func hasDeviceProfile(email: String) async throws -> HasDeviceProfileResponse {
@@ -81,4 +134,9 @@ struct MeadowAPI: Sendable {
     func preOrderDiscountCode() async throws -> PreOrderDiscountResponse {
         try await client.get("subscriptions/discounts/preOrderDiscountCode")
     }
+}
+
+private struct StartDecryptionBody: Encodable {
+    let encryptedDek: String
+    let instantDownload: Bool
 }
