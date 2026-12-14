@@ -1,0 +1,185 @@
+//
+//  AccountAndNotesTests.swift
+//  MeadowHubTests
+//
+
+import CryptoKit
+import Foundation
+import Security
+import Testing
+import UIKit
+@testable import MeadowHub
+
+@MainActor
+struct NoteCryptoTests {
+    /// Same KEK as the WebCrypto fixtures in HomeTests.
+    let kek = SymmetricKey(data: Data(base64Encoded: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=")!)
+
+    @Test func kekHashMatchesTheWebsHMAC() {
+        // base64(HMAC-SHA256(kek, "meadow-kek-proof-v1")), computed with Python's hmac.
+        #expect(MeadowCrypto.kekHash(kek) == "srOC0BGD/INIdrZM0fd9AVOlrcCF5QdcDCg5wT2WCxM=")
+    }
+
+    @Test func newDEKUnwrapsWithTheKEK() throws {
+        let (dek, dekData) = try MeadowCrypto.newDEK(kek: kek, keyId: "key-1")
+        #expect(dekData.wrappedByKeyId == "key-1")
+        let unwrapped = try MeadowCrypto.unwrapDEK(dekData.key, kek: kek)
+        #expect(unwrapped == dek)
+    }
+
+    @Test func encryptedFieldsRoundTripInTheWebsFormat() throws {
+        let dek = SymmetricKey(size: .bits256)
+        let field = try MeadowCrypto.encryptField("Kale, Banana 🍌", dek: dek)
+        let parts = field.split(separator: ":")
+        #expect(parts.count == 2)
+        #expect(Data(base64Encoded: String(parts[1]))?.count == 12)
+        #expect(try MeadowCrypto.decryptField(field, dek: dek) == "Kale, Banana 🍌")
+    }
+
+    @Test func decryptsLocationFieldsEncryptedToOurKey() throws {
+        let (privateKey, publicKeyBase64) = try MeadowCrypto.makeKeyPair()
+        // Encrypt like the Meadow does: RSA-OAEP SHA-256 to the SPKI we sent.
+        let spki = try #require(Data(base64Encoded: publicKeyBase64))
+        let attributes: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeyClass as String: kSecAttrKeyClassPublic]
+        let publicKey = try #require(SecKeyCreateWithData(try DER.pkcs1(fromSPKI: spki) as CFData, attributes as CFDictionary, nil))
+        let encrypted = try #require(SecKeyCreateEncryptedData(publicKey, .rsaEncryptionOAEPSHA256, Data("37.8005".utf8) as CFData, nil) as Data?)
+        #expect(try MeadowCrypto.decryptString(encrypted.base64EncodedString(), privateKey: privateKey) == "37.8005")
+    }
+}
+
+@MainActor
+struct AccountDecodingTests {
+    @Test func decodesTheFullSubscription() throws {
+        let json = """
+        {"subscription":{"id":"s","planName":"Meadow+","createdAt":1700000000,"status":"active","customer":"c","period":"month",
+          "price":"pln_x","userId":1,"updatedAt":1,"dataPeriodStart":1,"dataPeriodEnd":1800000000,
+          "dataPeriodAllowanceMB":5000,"dataPeriodUsedMB":1234.5,"endedAt":null,"scheduledUgradePlanId":null},
+         "cardBrand":"visa","cardLastFour":"4242","price":2000,
+         "voucher":{"priceDiscount":null,"priceDiscountPercentage":20,"recurrenceType":"repeating","recurrenceDurationInMonths":12}}
+        """
+        let response = try JSONDecoder().decode(SubscriptionResponse.self, from: Data(json.utf8))
+        #expect(response.subscription?.dataPeriodUsedMB == 1234.5)
+        #expect(response.cardLastFour == "4242")
+        #expect(response.voucher?.priceDiscountPercentage == 20)
+    }
+
+    @Test func decodesNotesPages() throws {
+        let json = """
+        {"nextCursor":null,"totalCount":1,
+         "notes":[{"id":"n1","name":"abc:def","audioDurationMS":21000,"localId":"l","noteType":"audio","createdAt":1700000000,"updatedAt":1700000001,"dek":"w","dekWrappedByKeyId":"k"}],
+         "contents":{"n1":{"id":"c1","noteId":"n1","textContent":null,"textContentPreview":null,"contentType":"audio/mp4","dek":"w2","dekWrappedByKeyId":"k"}}}
+        """
+        let page = try JSONDecoder().decode(NotesPage.self, from: Data(json.utf8))
+        #expect(page.notes.first?.audioDurationMS == 21000)
+        #expect(page.contents["n1"]?.contentType == "audio/mp4")
+    }
+
+    @Test func decodesDeviceStatusAndContacts() throws {
+        let status = try JSONDecoder().decode(DeviceStatusResponse.self, from: Data("""
+        {"deviceStatus":{"address":"a","deviceProfileId":"d","neighborhood":null,"latitude":"x","longitude":"y","batteryPercentage":75,"updatedAt":1,"createdAt":1}}
+        """.utf8))
+        #expect(status.deviceStatus?.batteryPercentage == 75)
+
+        let contacts = try JSONDecoder().decode(ContactsPage.self, from: Data("""
+        {"contacts":[{"id":"c","localId":null,"firstName":"Daniel","lastName":null,"notes":null,"createdAt":1,"phoneNumbers":[],
+          "favorite":true,"mediaStorageKey":null,"sortPriority":0,"favoriteColor":"#F4A820","position":null,"dek":null,"dekWrappedByKeyId":null}],
+         "nextCursor":null}
+        """.utf8))
+        #expect(contacts.contacts.first?.favoriteColor == "#F4A820")
+    }
+}
+
+@MainActor
+struct MembershipMathTests {
+    let plans: [SubscriptionPlansResponse.Plan] = [
+        .init(id: "a", name: "Meadow", description: nil, priceAmount: 1_000, dataAllowanceMB: 1_000),
+        .init(id: "b", name: "Meadow+", description: nil, priceAmount: 2_000, dataAllowanceMB: 5_000),
+        .init(id: "c", name: "Unlimited", description: nil, priceAmount: 3_000, dataAllowanceMB: -1),
+    ]
+
+    @Test func upgradeCaptionNamesTheNextPlan() {
+        let current = SubscriptionResponse.Subscription(status: "active", planName: "Meadow", price: "a", period: "month")
+        #expect(MembershipMath.upgradeCaption(subscription: current, plans: plans, voucher: nil) == "$10 more for 5GB of data")
+        let plus = SubscriptionResponse.Subscription(status: "active", planName: "Meadow+", price: "b", period: "month")
+        #expect(MembershipMath.upgradeCaption(subscription: plus, plans: plans, voucher: nil) == "$10 more for unlimited data")
+        let top = SubscriptionResponse.Subscription(status: "active", planName: "U", price: "c", period: "month")
+        #expect(MembershipMath.upgradeCaption(subscription: top, plans: plans, voucher: nil) == "See all membership plans")
+    }
+
+    @Test func voucherDiscounts() {
+        let percent = SubscriptionResponse.Voucher(priceDiscount: nil, priceDiscountPercentage: 25, recurrenceType: "forever", recurrenceDurationInMonths: nil)
+        #expect(MembershipMath.discount(percent, basePrice: 2_000) == 500)
+        #expect(MembershipMath.voucherMonthsRemaining(percent, startedAt: nil) == nil)
+        let fixed = SubscriptionResponse.Voucher(priceDiscount: 5_000, priceDiscountPercentage: nil, recurrenceType: "repeating", recurrenceDurationInMonths: 3)
+        #expect(MembershipMath.discount(fixed, basePrice: 2_000) == 2_000)
+        #expect(MembershipMath.voucherMonthsRemaining(fixed, startedAt: Date.now.timeIntervalSince1970) == 3)
+    }
+
+    @Test func formatsPricesAndData() {
+        #expect(MembershipMath.price(2_000) == "20")
+        #expect(MembershipMath.price(1_999) == "19.99")
+        #expect(MembershipMath.gigabytes(1_830) == "1.8")
+        #expect(MembershipMath.gigabytes(5_000) == "5")
+    }
+}
+
+@MainActor
+struct NoteFormattingTests {
+    @Test func durations() {
+        #expect(NoteFormatting.duration(202_000) == "3:22")
+        #expect(NoteFormatting.duration(3_723_000) == "1:02:03")
+        #expect(NoteFormatting.spokenDuration(21_000) == "21 sec")
+        #expect(NoteFormatting.spokenDuration(202_000) == "3 min 22 sec")
+    }
+
+    @Test func sections() {
+        let now = Date.now
+        #expect(NoteFormatting.section(now.timeIntervalSince1970, now: now) == "Today")
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)!
+        #expect(NoteFormatting.section(yesterday.timeIntervalSince1970, now: now) == "Yesterday")
+    }
+}
+
+@MainActor
+struct WallpaperCropTests {
+    @Test func cropsTheSquareUnderTheFrame() throws {
+        // 200×100 image: left half red, right half blue.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 100), format: format).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+            UIColor.blue.setFill(); context.fill(CGRect(x: 100, y: 0, width: 100, height: 100))
+        }
+        // Frame side 100pt covers the image's height; the image shows at 200×100.
+        // Offset +50 moves the image right, so the frame sees the left (red) half.
+        let cropped = CropWallpaperPage.crop(image, side: 100, displaySize: CGSize(width: 200, height: 100), offset: CGSize(width: 50, height: 0))
+        #expect(cropped.size == CGSize(width: 100, height: 100))
+        let pixel = try #require(cropped.pixelColor(x: 50, y: 50))
+        #expect(pixel.red > 0.9 && pixel.blue < 0.1)
+    }
+}
+
+private extension UIImage {
+    func pixelColor(x: Int, y: Int) -> (red: CGFloat, blue: CGFloat)? {
+        guard let cgImage, let data = cgImage.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
+        let i = y * cgImage.bytesPerRow + x * (cgImage.bitsPerPixel / 8)
+        // BGRA from UIGraphicsImageRenderer.
+        let isBGRA = cgImage.bitmapInfo.contains(.byteOrder32Little)
+        let r = CGFloat(bytes[i + (isBGRA ? 2 : 0)]) / 255
+        let b = CGFloat(bytes[i + (isBGRA ? 0 : 2)]) / 255
+        return (r, b)
+    }
+}
+
+@MainActor
+struct NoteWaveformTests {
+    @Test func measuresLoudnessPerBar() throws {
+        let data = try NoteAudioModel.sampleRecording()
+        let url = FileManager.default.temporaryDirectory.appending(path: "levels-test.wav")
+        try data.write(to: url)
+        let levels = NoteAudioModel.levels(of: url, barsPerSecond: 8)
+        #expect(levels.count == 168)
+        #expect(levels.max() == 1)
+        #expect((levels.min() ?? 1) < 0.2)
+    }
+}

@@ -23,7 +23,17 @@ enum OnboardingRoute: Hashable {
 
     // Signed in (pushed from Home)
     case device
+    case locate(DeviceProfile)
+    case wallpaper(DeviceProfile)
+    case apps(DeviceProfile)
+    case locationSharing
     case account
+    case membership
+    case membershipPlans
+    case strava
+    case notes
+    /// nil = a new note.
+    case note(id: String?)
 }
 
 @Observable

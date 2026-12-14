@@ -26,23 +26,32 @@ struct Workout: Decodable, Equatable, Sendable {
     let name: String
     let distanceMeters: Double
     let createdAt: Double
+    var workoutType: String?
+    var durationMS: Double?
 }
 
-struct Note: Decodable, Equatable, Sendable {
+struct Note: Decodable, Hashable, Sendable {
     let id: String
     /// Encrypted when `dek` is set.
-    let name: String
+    var name: String
     let noteType: String
     let updatedAt: Double
     let dek: String?
+    var createdAt: Double?
+    var audioDurationMS: Double?
 
     var isAudio: Bool { noteType == "audio" }
 }
 
-struct NoteContent: Decodable, Equatable, Sendable {
+struct NoteContent: Decodable, Hashable, Sendable {
     /// Encrypted when `dek` is set.
-    let textContent: String?
+    var textContent: String?
     let dek: String?
+    var noteId: String?
+    /// The first 40 characters; encrypted when `dek` is set.
+    var textContentPreview: String?
+    /// For voice notes: "audio/mp4", "audio/wav", "audio/mp3".
+    var contentType: String?
 }
 
 /// GET /sessions/recents
@@ -104,5 +113,25 @@ struct DecryptedMediaURLResponse: Decodable, Sendable {
 
 /// GET /fitness/workouts/:id/gpx
 struct WorkoutGpxResponse: Decodable, Sendable {
+    let url: String
+}
+
+// MARK: Notes
+
+/// GET /notes
+struct NotesPage: Decodable, Sendable {
+    let nextCursor: String?
+    let notes: [Note]
+    let contents: [String: NoteContent]
+}
+
+/// GET /notes/:id, POST /notes, POST /notes/:id/updateNoteTextContent, PUT /notes/:id
+struct NoteResponse: Decodable, Sendable {
+    let note: Note
+    let content: NoteContent?
+}
+
+/// GET /notes/:id/audioUrl
+struct NoteAudioURLResponse: Decodable, Sendable {
     let url: String
 }

@@ -10,6 +10,10 @@ enum MeadowButtonKind {
     case primary
     /// Text only ("Having trouble? Enter code manually").
     case tertiary
+    /// Green, full width: saves ("Save", "Save wallpaper").
+    case success
+    /// Light grey, full width ("Reconnect", "Got it").
+    case secondary
 }
 
 struct MeadowButtonStyle: ButtonStyle {
@@ -40,8 +44,9 @@ struct MeadowButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         switch kind {
-        case .primary: Color.Meadow.textOnBrand
+        case .primary, .success: Color.Meadow.textOnBrand
         case .tertiary: tertiaryColor
+        case .secondary: Color.Meadow.textPrimary
         }
     }
 
@@ -49,6 +54,8 @@ struct MeadowButtonStyle: ButtonStyle {
         switch kind {
         case .primary: pressed ? Color.Meadow.orangePressed : Color.Meadow.orange
         case .tertiary: .clear
+        case .success: pressed ? Color.Meadow.greenPressed : Color.Meadow.green
+        case .secondary: pressed ? Color.Meadow.neutral300 : Color.Meadow.controlFill
         }
     }
 }

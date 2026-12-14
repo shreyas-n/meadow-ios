@@ -28,17 +28,9 @@ nonisolated enum MeadowCrypto {
 
     /// Fetches and decrypts the signed-in user's KEK and its id.
     static func retrieveKEK(api: MeadowAPI) async throws -> (key: SymmetricKey, keyId: String) {
-        let attributes: [String: Any] = [
-            kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
-            kSecAttrKeySizeInBits as String: 2048,
-        ]
+        let (privateKey, publicKey) = try makeKeyPair()
+        let response = try await api.retrieveKEK(publicKey: publicKey)
         var error: Unmanaged<CFError>?
-        guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &error),
-              let publicKey = SecKeyCopyPublicKey(privateKey),
-              let pkcs1 = SecKeyCopyExternalRepresentation(publicKey, &error) as Data?
-        else { throw MeadowCryptoError.keyGeneration }
-
-        let response = try await api.retrieveKEK(publicKey: DER.spki(fromPKCS1: pkcs1).base64EncodedString())
 
         guard let encrypted = Data(base64URLOrStandard: response.encryptedKEK) else {
             throw MeadowCryptoError.badBase64
@@ -75,6 +67,54 @@ nonisolated enum MeadowCrypto {
         return text
     }
 
+    // MARK: Writing (notes)
+
+    /// A fresh AES-256 DEK and its AES-KW wrap with the KEK, ready to send as `dekData`.
+    static func newDEK(kek: SymmetricKey, keyId: String) throws -> (dek: SymmetricKey, dekData: DEKData) {
+        let dek = SymmetricKey(size: .bits256)
+        let wrapped = try AES.KeyWrap.wrap(dek, using: kek)
+        return (dek, DEKData(key: wrapped.base64EncodedString(), wrappedByKeyId: keyId, kekHash: kekHash(kek)))
+    }
+
+    /// Proves which KEK wrapped a DEK: base64(HMAC-SHA256(kek, "meadow-kek-proof-v1")), like use-kek.ts.
+    static func kekHash(_ kek: SymmetricKey) -> String {
+        let mac = HMAC<SHA256>.authenticationCode(for: Data("meadow-kek-proof-v1".utf8), using: kek)
+        return Data(mac).base64EncodedString()
+    }
+
+    /// The inverse of `decryptField`: "base64(ciphertext+tag):base64(iv)".
+    static func encryptField(_ plaintext: String, dek: SymmetricKey) throws -> String {
+        let box = try AES.GCM.seal(Data(plaintext.utf8), using: dek)
+        let iv = Data(box.nonce)
+        return "\((box.ciphertext + box.tag).base64EncodedString()):\(iv.base64EncodedString())"
+    }
+
+    // MARK: One-off RSA key pairs (device location)
+
+    /// A throwaway RSA-OAEP key pair; `publicKey` is base64 SPKI for the server.
+    static func makeKeyPair() throws -> (privateKey: SecKey, publicKey: String) {
+        let attributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
+            kSecAttrKeySizeInBits as String: 2048,
+        ]
+        var error: Unmanaged<CFError>?
+        guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &error),
+              let publicKey = SecKeyCopyPublicKey(privateKey),
+              let pkcs1 = SecKeyCopyExternalRepresentation(publicKey, &error) as Data?
+        else { throw MeadowCryptoError.keyGeneration }
+        return (privateKey, DER.spki(fromPKCS1: pkcs1).base64EncodedString())
+    }
+
+    /// A base64 RSA-OAEP(SHA-256) string encrypted to `privateKey`'s public half.
+    static func decryptString(_ base64: String, privateKey: SecKey) throws -> String {
+        guard let data = Data(base64URLOrStandard: base64) else { throw MeadowCryptoError.badBase64 }
+        var error: Unmanaged<CFError>?
+        guard let plain = SecKeyCreateDecryptedData(privateKey, .rsaEncryptionOAEPSHA256, data as CFData, &error) as Data?,
+              let text = String(data: plain, encoding: .utf8)
+        else { throw MeadowCryptoError.rsa }
+        return text
+    }
+
     /// Hands a DEK to the server (to decrypt a video) by encrypting it to the
     /// one-off SPKI public key from POST /media/:id/decryptedUrl/key.
     static func encryptDEKForServer(_ dek: SymmetricKey, publicKeyBase64: String) throws -> String {
@@ -96,6 +136,13 @@ nonisolated enum MeadowCrypto {
 
         return encrypted.base64EncodedString()
     }
+}
+
+/// `dekData` in request bodies (meadow-web's DekData).
+nonisolated struct DEKData: Codable, Equatable, Sendable {
+    let key: String
+    let wrappedByKeyId: String
+    let kekHash: String
 }
 
 /// Just enough DER to convert RSA public keys between Security's PKCS#1 and

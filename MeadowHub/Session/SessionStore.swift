@@ -23,12 +23,16 @@ final class SessionStore {
     /// The user's KEK and decrypted media. Lives as long as the session.
     let vault: MediaVault
 
+    /// Decrypted notes, shared by the Notes list and note pages.
+    let notes: NotesStore
+
     private static let cachedUserKey = "session.user"
 
     /// Decides the launch state from what's on disk, so the first frame is
     /// already the right screen, with or without a connection.
     init() {
         vault = MediaVault(api: api)
+        notes = NotesStore(api: api, vault: vault)
         if KeychainStore.authToken == nil {
             state = .signedOut
         } else if let cached = Self.cachedUser {
@@ -73,6 +77,7 @@ final class SessionStore {
         KeychainStore.authToken = auth.authToken
         KeychainStore.kek = nil
         KeychainStore.kekId = nil
+        notes.reset()
         setUser(auth.user)
         // Like the Android app: fetch the KEK once at login and keep it. If this
         // fails (offline), MediaVault fetches it the first time it's needed.
@@ -87,6 +92,7 @@ final class SessionStore {
         KeychainStore.kek = nil
         KeychainStore.kekId = nil
         Task { [vault] in await vault.reset() }
+        notes.reset()
         UserDefaults.standard.removeObject(forKey: Self.cachedUserKey)
         state = .signedOut
     }

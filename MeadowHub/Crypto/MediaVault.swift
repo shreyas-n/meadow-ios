@@ -76,6 +76,19 @@ actor MediaVault {
         return try MeadowCrypto.unwrapDEK(wrapped, kek: try await refreshKEK())
     }
 
+    /// A new DEK for something we're about to save (a note), wrapped with the current KEK.
+    func newDEK() async throws -> (dek: SymmetricKey, dekData: DEKData) {
+        var kek = try await kek()
+        if KeychainStore.kekId == nil { kek = try await refreshKEK() }
+        guard let keyId = KeychainStore.kekId else { throw MeadowCryptoError.keyGeneration }
+        return try MeadowCrypto.newDEK(kek: kek, keyId: keyId)
+    }
+
+    /// Downloads a signed URL and decrypts it with `dek` (nil = not encrypted), e.g. a voice note.
+    func download(_ url: URL, dek wrapped: String?) async throws -> Data {
+        try await decrypted(try await download(url), dek: wrapped)
+    }
+
     /// Decrypts an encrypted text field; returns it unchanged if there's no DEK or it fails (like the web).
     func decryptField(_ field: String, dek wrapped: String?) async -> String {
         guard let wrapped, let dek = try? await dek(for: wrapped) else { return field }

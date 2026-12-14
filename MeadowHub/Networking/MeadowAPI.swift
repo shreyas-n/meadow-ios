@@ -79,16 +79,83 @@ struct MeadowAPI: Sendable {
 
     /// Favorites are the contacts who can see the Meadow's location.
     func favoriteContactsCount() async throws -> Int {
-        var count = 0
+        try await allContacts().filter(\.favorite).count
+    }
+
+    /// Every contact, in the Meadow's order (meadow-web's getContacts).
+    func allContacts() async throws -> [ContactsPage.Contact] {
+        var contacts: [ContactsPage.Contact] = []
         var cursor: String?
         repeat {
             var query = ["sortByPriority": "true"]
             if let cursor { query["cursor"] = cursor }
             let page: ContactsPage = try await client.get("contacts", query: query)
-            count += page.contacts.filter(\.favorite).count
+            contacts += page.contacts
             cursor = page.nextCursor
         } while cursor != nil
-        return count
+        return contacts
+    }
+
+    func contactPhotoURL(contactId: String) async throws -> URL? {
+        let response: ContactMediaURLResponse = try await client.get("contacts/\(contactId)/media/url")
+        return URL(string: response.downloadUrl)
+    }
+
+    /// Exactly these contacts can see the Meadow's location.
+    func updateFavoriteContacts(_ contactIds: [String]) async throws {
+        let _: EmptyResponse = try await client.put("contacts/favorites", body: ["contactIds": contactIds])
+    }
+
+    func updateEnabledApps(deviceProfileId: String, apps: [String]) async throws {
+        let _: EmptyResponse = try await client.put("devices/user/profiles/\(deviceProfileId)", body: ["enabledApps": apps])
+    }
+
+    /// nil = blank wallpaper.
+    func updateWallpaper(deviceProfileId: String, mediaId: String?) async throws {
+        let _: EmptyResponse = try await client.put("devices/user/profiles/\(deviceProfileId)", body: WallpaperBody(wallpaperMediaItemId: mediaId))
+    }
+
+    /// Uploads a JPEG as a new (unencrypted) wallpaper photo, like the web's wallpaper picker.
+    func uploadWallpaperPhoto(_ jpeg: Data) async throws -> MediaItem {
+        let link: MediaUploadLinkResponse = try await client.post("media/uploadURL", body: EmptyBody())
+        guard let url = URL(string: link.uploadURL) else { throw APIError.decoding }
+        try await client.upload(jpeg, to: url, contentType: "image/jpeg")
+        let response: CreateMediaResponse = try await client.post(
+            "media",
+            body: CreateMediaBody(mediaType: "photo", awsObjectKey: link.objectKey, contentType: "image/jpeg", isWallpaper: true)
+        )
+        return response.media
+    }
+
+    // MARK: Locate
+
+    /// Asks the Meadow to report where it is, encrypted to `publicKey`.
+    func requestDeviceStatus(deviceProfileId: String, publicKey: String) async throws {
+        let _: EmptyResponse = try await client.post(
+            "devices/user/deviceStatus/request",
+            body: ["deviceProfileId": deviceProfileId, "base64PublicKey": publicKey]
+        )
+    }
+
+    /// The latest report newer than `since` (Unix seconds), if any.
+    func retrieveDeviceStatus(since: Int, publicKey: String) async throws -> DeviceStatus? {
+        let response: DeviceStatusResponse = try await client.post(
+            "devices/user/deviceStatus/retrieve",
+            body: ["updatedAt": String(since), "base64PublicKey": publicKey]
+        )
+        return response.deviceStatus
+    }
+
+    func playAlert(deviceProfileId: String) async throws -> AlertRequest {
+        let response: AlertRequestResponse = try await client.post(
+            "devices/user/alert", body: ["deviceProfileId": deviceProfileId, "sound": ""]
+        )
+        return response.alertRequest
+    }
+
+    func alert(id: String) async throws -> AlertRequest {
+        let response: AlertRequestResponse = try await client.get("devices/user/alert/\(id)")
+        return response.alertRequest
     }
 
     // MARK: Media
@@ -175,6 +242,90 @@ struct MeadowAPI: Sendable {
         return response.user
     }
 
+    // MARK: Strava
+
+    func integration(platform: String) async throws -> IntegrationAccount? {
+        let response: IntegrationByPlatformResponse = try await client.get("integrations/user/integrations/byPlatform/\(platform)")
+        return response.account
+    }
+
+    func deleteIntegration(id: String) async throws {
+        try await client.delete("integrations/user/integrations/\(id)")
+    }
+
+    /// Strava's OAuth page. It sends people back to https://meadow.so/integrations/callback.
+    func integrationConnectionLink(platform: String) async throws -> URL {
+        let response: IntegrationLinkResponse = try await client.post(
+            "integrations/user/connectionLink",
+            body: ConnectionLinkBody(platform: platform, redirectBase: "https://meadow.so", integrationId: nil, creatingForMobile: true)
+        )
+        guard let url = URL(string: response.oauthURL) else { throw APIError.decoding }
+        return url
+    }
+
+    /// Finishes OAuth with the callback's query (state, code, scope).
+    func convertIntegration(state: String, code: String, scope: String) async throws {
+        let _: EmptyResponse = try await client.post("integrations/convert", query: ["state": state, "code": code, "scope": scope])
+    }
+
+    func workoutUploads(platform: String) async throws -> WorkoutUploadsResponse {
+        try await client.get("fitness/platforms/\(platform)/uploads")
+    }
+
+    // MARK: Membership
+
+    enum StripePage: String {
+        case manage = "manageURL"
+        case topUp = "topupURL"
+        case billing = "billingURL"
+        case upgrade = "upgradeURL"
+    }
+
+    /// A Stripe page; Stripe sends people back to `callbackURL` when they're done.
+    func stripeURL(_ page: StripePage, callbackURL: String) async throws -> URL {
+        let response: StripeURLResponse = try await client.get("subscriptions/\(page.rawValue)", query: ["callbackUrl": callbackURL])
+        guard let url = URL(string: response.url) else { throw APIError.decoding }
+        return url
+    }
+
+    // MARK: Notes
+
+    func notes(cursor: String?) async throws -> NotesPage {
+        try await client.get("notes", query: cursor.map { ["cursor": $0] } ?? [:])
+    }
+
+    func note(id: String) async throws -> NoteResponse {
+        try await client.get("notes/\(id)")
+    }
+
+    func noteAudioURL(id: String) async throws -> URL {
+        let response: NoteAudioURLResponse = try await client.get("notes/\(id)/audioUrl")
+        guard let url = URL(string: response.url) else { throw APIError.decoding }
+        return url
+    }
+
+    /// Fields are already encrypted with `dekData`'s key.
+    func createTextNote(name: String, textContent: String, preview: String, dekData: DEKData) async throws -> NoteResponse {
+        try await client.post("notes", body: CreateNoteBody(
+            noteType: "text", name: name, localId: UUID().uuidString, textContent: textContent,
+            textContentPreview: preview, dekData: dekData
+        ))
+    }
+
+    func renameNote(id: String, name: String, dekData: DEKData) async throws -> NoteResponse {
+        try await client.put("notes/\(id)", body: RenameNoteBody(name: name, dekData: dekData))
+    }
+
+    func updateNoteText(id: String, textContent: String, preview: String, dekData: DEKData) async throws -> NoteResponse {
+        try await client.post("notes/\(id)/updateNoteTextContent", body: NoteTextBody(
+            textContent: textContent, textContentPreview: preview, dekData: dekData
+        ))
+    }
+
+    func deleteNote(id: String) async throws {
+        try await client.delete("notes/\(id)")
+    }
+
     func integrations() async throws -> [IntegrationAccount] {
         let response: IntegrationsResponse = try await client.get("integrations/user/integrations")
         return response.accounts
@@ -197,6 +348,52 @@ struct MeadowAPI: Sendable {
     func preOrderDiscountCode() async throws -> PreOrderDiscountResponse {
         try await client.get("subscriptions/discounts/preOrderDiscountCode")
     }
+}
+
+private struct WallpaperBody: Encodable {
+    let wallpaperMediaItemId: String?
+
+    /// Sends an explicit null for a blank wallpaper.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(wallpaperMediaItemId, forKey: .wallpaperMediaItemId)
+    }
+
+    private enum CodingKeys: String, CodingKey { case wallpaperMediaItemId }
+}
+
+private struct CreateMediaBody: Encodable {
+    let mediaType: String
+    let awsObjectKey: String
+    let contentType: String
+    let isWallpaper: Bool
+}
+
+private struct ConnectionLinkBody: Encodable {
+    let platform: String
+    let redirectBase: String
+    let integrationId: String?
+    let creatingForMobile: Bool
+}
+
+private struct CreateNoteBody: Encodable {
+    let noteType: String
+    let name: String
+    let localId: String
+    let textContent: String
+    let textContentPreview: String
+    let dekData: DEKData
+}
+
+private struct RenameNoteBody: Encodable {
+    let name: String
+    let dekData: DEKData
+}
+
+private struct NoteTextBody: Encodable {
+    let textContent: String
+    let textContentPreview: String
+    let dekData: DEKData
 }
 
 private struct StartDecryptionBody: Encodable {

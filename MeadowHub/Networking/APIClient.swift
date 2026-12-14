@@ -52,8 +52,32 @@ final class APIClient: Sendable {
         try await send("POST", path, body: body)
     }
 
+    /// A POST whose parameters go in the query string.
+    func post<Response: Decodable>(_ path: String, query: [String: String]) async throws -> Response {
+        try await send("POST", path, query: query, body: Optional<EmptyBody>.none)
+    }
+
     func put<Response: Decodable>(_ path: String, body: some Encodable) async throws -> Response {
         try await send("PUT", path, body: body)
+    }
+
+    func delete(_ path: String) async throws {
+        let _: EmptyResponse = try await send("DELETE", path, body: Optional<EmptyBody>.none)
+    }
+
+    /// PUTs raw bytes to a signed object-store URL (no auth header).
+    func upload(_ data: Data, to url: URL, contentType: String) async throws {
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        let response: URLResponse
+        do {
+            (_, response) = try await session.upload(for: request, from: data)
+        } catch {
+            throw APIError.network
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard (200..<300).contains(status) else { throw APIError.server(status: status, message: "Could not upload the photo, please try again") }
     }
 
     private func send<Response: Decodable>(

@@ -17,6 +17,7 @@ extension Color {
         static let blue = Color(hex: 0x1CB7C8)
         static let red = Color(hex: 0xDB441A)
         static let green = Color(hex: 0x70AE25)
+        static let greenPressed = Color(hex: 0x619A1D)
         static let tan = Color(hex: 0xF2EEE6)
 
         // MARK: Neutrals (light → dark)

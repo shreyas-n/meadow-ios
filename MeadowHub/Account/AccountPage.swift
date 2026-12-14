@@ -72,9 +72,9 @@ struct AccountPage: View {
     let user: User
 
     @Environment(SessionStore.self) private var session
+    @Environment(OnboardingFlow.self) private var flow
     @Environment(\.openURL) private var openURL
     @State private var store: AccountPageStore
-    @State private var webPage: WebPage?
     @State private var isEditingName = false
     @State private var isEditingEmail = false
 
@@ -94,7 +94,7 @@ struct AccountPage: View {
                 MeadowPanel {
                     if let plan = store.plan {
                         MeadowPanelButton(title: "Your Plan - \(plan.name)", caption: plan.price ?? " ") {
-                            webPage = .membership
+                            flow.push(.membership)
                         } leading: {
                             Image("IconPlan").frame(width: 24)
                         }
@@ -115,7 +115,7 @@ struct AccountPage: View {
 
                 MeadowPanel {
                     MeadowPanelButton(title: "Strava", caption: stravaCaption) {
-                        webPage = .strava
+                        flow.push(.strava)
                     } leading: {
                         Image("StravaIcon")
                             .resizable()
@@ -141,9 +141,6 @@ struct AccountPage: View {
         .meadowPageChrome(title: "Account")
         .task { await store.load() }
         .refreshable { await store.load() }
-        .sheet(item: $webPage, onDismiss: { Task { await store.load() } }) { page in
-            MeadowWebSheet(page: page)
-        }
         .sheet(isPresented: $isEditingName) {
             TextEditSheet(
                 title: "Change name",

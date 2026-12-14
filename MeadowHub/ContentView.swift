@@ -71,10 +71,28 @@ private struct OnboardingNavigation: View {
             SetupDoneView()
         case .device:
             DevicePage(session: session)
+        case .locate(let device):
+            LocatePage(device: device, session: session)
+        case .wallpaper(let device):
+            WallpaperPage(device: device, session: session)
+        case .apps(let device):
+            AppsPage(device: device, api: session.api)
+        case .locationSharing:
+            LocationSharingPage(session: session)
         case .account:
             if let user = session.user {
                 AccountPage(user: user, session: session)
             }
+        case .membership:
+            MembershipPage(session: session)
+        case .membershipPlans:
+            MembershipPlansPage(session: session)
+        case .strava:
+            StravaPage(session: session)
+        case .notes:
+            NotesListPage(store: session.notes)
+        case .note(let id):
+            NoteDetailPage(noteId: id, store: session.notes)
         }
     }
 }

@@ -42,8 +42,24 @@ struct SubscriptionResponse: Decodable {
         /// The Stripe price id; match it against /subscriptions/plans for the amount.
         let price: String?
         let period: String?
+        var createdAt: Double?
+        var dataPeriodEnd: Double?
+        var dataPeriodAllowanceMB: Double?
+        var dataPeriodUsedMB: Double?
+        /// (sic) the backend's spelling.
+        var scheduledUgradePlanId: String?
+    }
+    /// A pre-order discount on every plan.
+    struct Voucher: Decodable {
+        let priceDiscount: Int?
+        let priceDiscountPercentage: Double?
+        let recurrenceType: String?
+        let recurrenceDurationInMonths: Int?
     }
     let subscription: Subscription?
+    var cardBrand: String?
+    var cardLastFour: String?
+    var voucher: Voucher?
 }
 
 struct PreOrderDiscountResponse: Decodable {

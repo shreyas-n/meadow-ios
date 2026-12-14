@@ -110,7 +110,6 @@ struct DevicePage: View {
     @Environment(SessionStore.self) private var session
     @Environment(OnboardingFlow.self) private var flow
     @State private var store: DevicePageStore
-    @State private var webPage: WebPage?
     @State private var isRenaming = false
     @State private var showsReactivateSteps = false
 
@@ -143,9 +142,6 @@ struct DevicePage: View {
         .meadowPageChrome()
         .task { await store.load() }
         .refreshable { await store.load() }
-        .sheet(item: $webPage, onDismiss: { Task { await store.load() } }) { page in
-            MeadowWebSheet(page: page)
-        }
         .sheet(isPresented: $isRenaming) {
             TextEditSheet(
                 title: "Rename",
@@ -183,18 +179,18 @@ struct DevicePage: View {
             }
 
             HStack(alignment: .top) {
-                DeviceShortcut(title: "Locate", systemImage: "location.circle.fill", color: Color.Meadow.blue) { webPage = .locate }
+                DeviceShortcut(title: "Locate", systemImage: "location.circle.fill", color: Color.Meadow.blue) { flow.push(.locate(profile)) }
                 Spacer(minLength: 8)
-                DeviceShortcut(title: "Wallpaper", systemImage: "photo.fill", color: Color.Meadow.red) { webPage = .wallpaper }
+                DeviceShortcut(title: "Wallpaper", systemImage: "photo.fill", color: Color.Meadow.red) { flow.push(.wallpaper(profile)) }
                 Spacer(minLength: 8)
-                DeviceShortcut(title: "Apps", systemImage: "square.grid.3x3.fill", color: Color.Meadow.orange) { webPage = .apps }
+                DeviceShortcut(title: "Apps", systemImage: "square.grid.3x3.fill", color: Color.Meadow.orange) { flow.push(.apps(profile)) }
             }
             .padding(.horizontal, 32)
 
             VStack(spacing: 12) {
                 MeadowPanel {
                     MeadowPanelButton(title: "Location sharing", caption: locationSharingCaption) {
-                        webPage = .locationSharing
+                        flow.push(.locationSharing)
                     } leading: {
                         MeadowPanelIcon(systemName: "mappin.and.ellipse")
                     }
@@ -259,6 +255,8 @@ struct DevicePage: View {
 struct DevicePreview: View {
     let wallpaper: UIImage?
     let isDark: Bool
+    /// The wallpaper editor shows "Blank" as the Meadow does: white.
+    var blankIsWhite = false
 
     var body: some View {
         // Figma "Frame 527": 165×180, screen inset 17pt left/right, 18pt top.
@@ -267,7 +265,7 @@ struct DevicePreview: View {
             .frame(width: 165, height: 180)
             .overlay(alignment: .top) {
                 ZStack {
-                    Color.Meadow.neutral100
+                    blankIsWhite ? Color.white : Color.Meadow.neutral100
                     if let wallpaper {
                         Image(uiImage: wallpaper)
                             .resizable()
