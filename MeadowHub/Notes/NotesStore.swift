@@ -131,6 +131,9 @@ final class NotesStore {
     }
 
     func rename(id: String, to name: String) async throws {
+        #if DEBUG
+        if isPreview { try await Task.sleep(for: .seconds(2)); return }
+        #endif
         let (dek, dekData) = try await vault.newDEK()
         let response = try await api.renameNote(id: id, name: try MeadowCrypto.encryptField(name, dek: dek), dekData: dekData)
         var item = await decrypt(response.note, content: nil)
@@ -139,6 +142,9 @@ final class NotesStore {
     }
 
     func updateText(id: String, text: String) async throws {
+        #if DEBUG
+        if isPreview { try await Task.sleep(for: .seconds(2)); return }
+        #endif
         let (dek, dekData) = try await vault.newDEK()
         let response = try await api.updateNoteText(
             id: id,

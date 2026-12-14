@@ -108,11 +108,21 @@ struct NoteDetailPage: View {
                     .submitLabel(.next)
                     .onSubmit { if !isAudio { focusBody = true } }
                     .disabled(isLoading || loadError != nil)
+                // A fixed slot, so the title's width never changes while it
+                // saves (that made the title re-wrap and grow a blank line).
                 saveIndicator
+                    .frame(width: 28, height: 28)
             }
-            Text(dateLine)
-                .meadowFont(.bodyRegular)
-                .foregroundStyle(Color.Meadow.textSecondary)
+            HStack(spacing: 8) {
+                Text(dateLine)
+                    .foregroundStyle(Color.Meadow.textSecondary)
+                if case .failed = saveState {
+                    Button("Tap to retry") { saveNow() }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.Meadow.red)
+                }
+            }
+            .meadowFont(.bodyRegular)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -144,11 +154,8 @@ struct NoteDetailPage: View {
             Button {
                 saveNow()
             } label: {
-                HStack(spacing: 6) {
-                    Text("Tap to retry").meadowFont(.footnote1)
-                    Image(systemName: "xmark.icloud")
-                }
-                .foregroundStyle(Color.Meadow.red)
+                Image(systemName: "xmark.icloud")
+                    .foregroundStyle(Color.Meadow.red)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Couldn’t save. Tap to retry")
