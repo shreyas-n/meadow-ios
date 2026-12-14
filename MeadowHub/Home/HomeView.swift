@@ -53,7 +53,11 @@ struct HomeView: View {
         // Reload when the app comes back, like the web's revalidate-on-focus.
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
+            // The account page's plan and Strava rows load alongside, so
+            // Account and Membership open without a spinner.
+            async let account: Void = session.account.load()
             await store.load()
+            await account
         }
         // Sync status every 4 seconds while the app is open.
         .task(id: scenePhase == .active) {

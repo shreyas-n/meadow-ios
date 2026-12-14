@@ -16,23 +16,37 @@ final class AccountPageStore {
         let price: String?
     }
 
-    private(set) var plan: Plan?
+    var plan: Plan? {
+        #if DEBUG
+        if let previewPlan { return previewPlan }
+        #endif
+        return membership.plan
+    }
     private(set) var strava: IntegrationAccount?
     private(set) var hasLoaded = false
 
     private let api: MeadowAPI
+    /// Shared with the Membership page, which then opens already loaded.
+    private let membership: MembershipStore
 
-    init(api: MeadowAPI) {
+    init(api: MeadowAPI, membership: MembershipStore) {
         self.api = api
+        self.membership = membership
+    }
+
+    func reset() {
+        strava = nil
+        hasLoaded = false
     }
 
     #if DEBUG
     private var isPreview = false
+    private var previewPlan: Plan?
 
     static func preview(api: MeadowAPI) -> AccountPageStore {
-        let store = AccountPageStore(api: api)
+        let store = AccountPageStore(api: api, membership: MembershipStore(api: api))
         store.isPreview = true
-        store.plan = Plan(name: "Meadow+", price: "$20/mo")
+        store.previewPlan = Plan(name: "Meadow+", price: "$20/mo")
         store.hasLoaded = true
         return store
     }
@@ -42,23 +56,10 @@ final class AccountPageStore {
         #if DEBUG
         if isPreview { return }
         #endif
-        async let plan: Void = loadPlan()
+        async let plan: Void = membership.load()
         async let integrations: Void = loadIntegrations()
         _ = await (plan, integrations)
         hasLoaded = true
-    }
-
-    private func loadPlan() async {
-        guard let subscription = try? await api.activeSubscription().subscription else { return }
-        let plans = (try? await api.subscriptionPlans()) ?? []
-        let match = plans.first { $0.id == subscription.price }
-
-        var price: String?
-        if let cents = match?.priceAmount {
-            let perYear = subscription.period?.lowercased().contains("year") == true
-            price = "$\(cents / 100)\(perYear ? "/yr" : "/mo")"
-        }
-        plan = Plan(name: subscription.planName ?? match?.name ?? "Meadow", price: price)
     }
 
     private func loadIntegrations() async {
@@ -80,7 +81,7 @@ struct AccountPage: View {
 
     init(user: User, session: SessionStore) {
         self.user = user
-        _store = State(initialValue: AccountPageStore(api: session.api))
+        _store = State(initialValue: session.account)
     }
 
     init(user: User, store: AccountPageStore) {

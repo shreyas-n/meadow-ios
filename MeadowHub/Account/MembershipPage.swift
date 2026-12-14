@@ -50,6 +50,26 @@ final class MembershipStore {
     }
     #endif
 
+    func reset() {
+        state = .loading
+        opening = nil
+        error = nil
+    }
+
+    /// Plan name and price for the account page's row, once loaded.
+    var plan: AccountPageStore.Plan? {
+        guard case .loaded(let response, let plans) = state, let subscription = response.subscription else { return nil }
+        let match = plans.first { $0.id == subscription.price }
+        var price: String?
+        if let cents = match?.priceAmount {
+            let perYear = subscription.period?.lowercased().contains("year") == true
+            price = "$\(cents / 100)\(perYear ? "/yr" : "/mo")"
+        }
+        return .init(name: subscription.planName ?? match?.name ?? "Meadow", price: price)
+    }
+
+    /// Refreshes in place: what's already shown stays up (no spinner) until
+    /// the new answer arrives.
     func load() async {
         #if DEBUG
         if isPreview { return }
@@ -84,7 +104,7 @@ struct MembershipPage: View {
     @State private var stripe: URL?
 
     init(session: SessionStore) {
-        _store = State(initialValue: MembershipStore(api: session.api))
+        _store = State(initialValue: session.membership)
     }
 
     init(store: MembershipStore) {
@@ -231,7 +251,7 @@ struct MembershipPlansPage: View {
     @State private var upgrading: String?
 
     init(session: SessionStore) {
-        _store = State(initialValue: MembershipStore(api: session.api))
+        _store = State(initialValue: session.membership)
     }
 
     init(store: MembershipStore) {

@@ -35,6 +35,12 @@ final class SessionStore {
     /// Workouts and routes.
     let fitness: FitnessStore
 
+    /// The plan and data usage, kept between visits so Membership opens
+    /// straight to what it showed last time while it refreshes.
+    let membership: MembershipStore
+    /// The account page's plan and Strava rows, kept the same way.
+    let account: AccountPageStore
+
     private static let cachedUserKey = "session.user"
 
     /// Decides the launch state from what's on disk, so the first frame is
@@ -45,6 +51,8 @@ final class SessionStore {
         photos = PhotosStore(api: api, vault: vault)
         contacts = ContactsStore(api: api, vault: vault)
         fitness = FitnessStore(api: api)
+        membership = MembershipStore(api: api)
+        account = AccountPageStore(api: api, membership: membership)
         if KeychainStore.authToken == nil {
             state = .signedOut
         } else if let cached = Self.cachedUser {
@@ -93,6 +101,8 @@ final class SessionStore {
         photos.reset()
         contacts.reset()
         fitness.reset()
+        membership.reset()
+        account.reset()
         setUser(auth.user)
         // Like the Android app: fetch the KEK once at login and keep it. If this
         // fails (offline), MediaVault fetches it the first time it's needed.
@@ -111,6 +121,8 @@ final class SessionStore {
         photos.reset()
         contacts.reset()
         fitness.reset()
+        membership.reset()
+        account.reset()
         UserDefaults.standard.removeObject(forKey: Self.cachedUserKey)
         state = .signedOut
     }
