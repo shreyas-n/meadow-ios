@@ -36,6 +36,8 @@ enum OnboardingRoute: Hashable {
     case note(id: String?)
     case photos
     case photo(id: String)
+    case contacts
+    case contact(id: String)
 }
 
 @Observable

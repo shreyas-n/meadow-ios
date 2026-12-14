@@ -215,8 +215,11 @@ struct HomeView: View {
                                   color: Color.Meadow.orangeDark, icon: "IconNotes")
                     }
                     .buttonStyle(.plain)
-                    StuffTile(title: "Phone", caption: caption(stats?.contactsCount, "contact", "contacts"),
-                              color: Color.Meadow.green, icon: "IconPhone")
+                    Button { flow.push(.contacts) } label: {
+                        StuffTile(title: "Phone", caption: caption(stats?.contactsCount, "contact", "contacts"),
+                                  color: Color.Meadow.green, icon: "IconPhone")
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)

@@ -97,6 +97,14 @@ private struct OnboardingNavigation: View {
             PhotosPage(store: session.photos)
         case .photo(let id):
             PhotoViewerPage(startId: id, store: session.photos)
+        case .contacts:
+            ContactsListPage(store: session.contacts)
+        case .contact(let id):
+            if let contact = session.contacts.item(id: id) {
+                ContactEditPage(store: session.contacts, contact: contact)
+            } else {
+                MeadowErrorText("This contact was deleted.").padding().meadowPageChrome()
+            }
         }
     }
 }

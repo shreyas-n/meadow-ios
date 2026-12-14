@@ -265,3 +265,58 @@ struct PhotosTests {
         #expect(PhotoFormatting.duration(3_790_000) == "1:03:10")
     }
 }
+
+struct ContactFormTests {
+    @Test func alwaysHasMobileAndMeadowFirst() {
+        let form = ContactForm()
+        #expect(form.phoneNumbers.map(\.type) == [.mobile, .meadow])
+        var item = ContactItem(id: "1", firstName: "Daniel", lastName: "K", phoneNumbers: [
+            .init(number: "1", type: .work), .init(number: "2", type: .meadow),
+        ], favorite: false, sortPriority: -1)
+        item.localId = nil
+        #expect(ContactForm(item).phoneNumbers.map(\.type) == [.mobile, .meadow, .work])
+        #expect(ContactForm(item).name == "Daniel K")
+    }
+
+    @Test func addsEachTypeOnce() {
+        var form = ContactForm()
+        #expect(form.nextAvailableType == .home)
+        form.phoneNumbers.append(.init(number: "", type: .home))
+        #expect(form.availableTypes(forRow: 2) == [.home, .work, .burner])
+        form.phoneNumbers.append(.init(number: "", type: .work))
+        form.phoneNumbers.append(.init(number: "", type: .burner))
+        #expect(form.nextAvailableType == nil)
+        #expect(form.availableTypes(forRow: 3) == [.work])
+    }
+
+    @Test func validatesAndSplitsTheName() {
+        var form = ContactForm()
+        #expect(form.validationError == "Enter a name")
+        form.name = "  Daniel  Khorrami Jr "
+        #expect(form.validationError == "Enter a phone number")
+        form.phoneNumbers[1].number = " 4252478890 "
+        #expect(form.validationError == nil)
+        #expect(form.splitName.first == "Daniel")
+        #expect(form.splitName.last == "Khorrami Jr")
+        #expect(form.numbersToSave == [.init(number: "4252478890", type: .meadow)])
+    }
+
+    @Test func formatsAndNormalizesNumbers() {
+        #expect(PhoneFormatting.display("4252478890") == "(425) 247-8890")
+        #expect(PhoneFormatting.display("+14252478890") == "(425) 247-8890")
+        #expect(PhoneFormatting.display("+44 20 7946 0958") == "+44 20 7946 0958")
+        #expect(PhoneFormatting.normalized("(425) 247-8890") == "+14252478890")
+        #expect(PhoneFormatting.normalized("1 425 247 8890") == "+14252478890")
+        #expect(PhoneFormatting.normalized("+44 20 7946 0958") == "+442079460958")
+    }
+
+    @Test func updateKeepsThePhotoAndClearsLastName() throws {
+        let dek = DEKData(key: "k", wrappedByKeyId: "id", kekHash: "h")
+        let body = ContactBody(firstName: "f", lastName: nil, localId: nil, notes: nil, favorite: false, sortPriority: -1,
+                               favoriteColor: "#737373", phoneNumbers: [], awsObjectKey: nil, isUpdate: true, dekData: dek)
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as! [String: Any]
+        #expect(json["lastName"] is NSNull)
+        #expect(json["awsObjectKey"] == nil)
+        #expect(json["favoriteColor"] == nil)
+    }
+}

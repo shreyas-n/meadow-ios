@@ -189,6 +189,8 @@ extension UIImage: @retroactive Identifiable {
 struct ChooseMeadowPhotoPage: View {
     let api: MeadowAPI
     let vault: MediaVault
+    var title = "Choose image"
+    var cropStyle: CropStyle = .wallpaper
     /// Gets the cropped photo.
     let onSave: (UIImage) async throws -> Void
 
@@ -236,10 +238,10 @@ struct ChooseMeadowPhotoPage: View {
             if let error { MeadowErrorText(error).padding() }
             if isLoading { ProgressView().padding(24) }
         }
-        .meadowPageChrome(title: "Choose image")
+        .meadowPageChrome(title: title)
         .task { if items.isEmpty { await loadMore() } }
         .navigationDestination(item: $cropping) { image in
-            CropWallpaperPage(image: image, onSave: onSave)
+            CropWallpaperPage(image: image, style: cropStyle, onSave: onSave)
         }
     }
 
@@ -273,8 +275,15 @@ struct ChooseMeadowPhotoPage: View {
 
 /// Figma "Crop image": drag and pinch the photo under the Meadow's square screen.
 /// The owner pops it once `onSave` succeeds.
+/// What the crop frame looks like: the Meadow's screen, or a contact's round photo.
+enum CropStyle {
+    case wallpaper
+    case avatar
+}
+
 struct CropWallpaperPage: View {
     let image: UIImage
+    var style: CropStyle = .wallpaper
     let onSave: (UIImage) async throws -> Void
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -284,7 +293,10 @@ struct CropWallpaperPage: View {
     @State private var error: String?
 
     /// The crop square's side; the photo always covers it.
-    private let side: CGFloat = 280
+    private var side: CGFloat { style == .avatar ? 300 : 280 }
+    private var frameShape: AnyShape {
+        style == .avatar ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 24))
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -304,19 +316,21 @@ struct CropWallpaperPage: View {
                         .mask {
                             Rectangle()
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: 24).frame(width: side, height: side).blendMode(.destinationOut)
+                                    frameShape.frame(width: side, height: side).blendMode(.destinationOut)
                                 }
                                 .compositingGroup()
                         }
                         .allowsHitTesting(false)
-                    RoundedRectangle(cornerRadius: 24)
-                        .strokeBorder(.white.opacity(0.25), lineWidth: 1)
+                    frameShape
+                        .stroke(.white.opacity(0.25), lineWidth: 1)
                         .frame(width: side, height: side)
                         .overlay {
-                            Text(DevicePreview.clock(.now))
+                            if style == .wallpaper {
+                                Text(DevicePreview.clock(.now))
                                 .font(.system(size: 64, weight: .regular))
                                 .foregroundStyle(.white.opacity(0.9))
                                 .shadow(color: .black.opacity(0.3), radius: 6)
+                            }
                         }
                         .allowsHitTesting(false)
                 }
@@ -348,7 +362,7 @@ struct CropWallpaperPage: View {
             Spacer()
 
             if let error { MeadowErrorText(error).padding(.horizontal, 16) }
-            Button("Save wallpaper") { Task { await save() } }
+            Button(style == .avatar ? "Save" : "Save wallpaper") { Task { await save() } }
                 .meadowStyle(.success, isLoading: isSaving)
                 .padding(.horizontal, 16)
         }

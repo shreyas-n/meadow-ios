@@ -29,6 +29,9 @@ final class SessionStore {
     /// The photo library, shared by the grid and the viewer.
     let photos: PhotosStore
 
+    /// The Meadow's contacts, shared by the list and edit pages.
+    let contacts: ContactsStore
+
     private static let cachedUserKey = "session.user"
 
     /// Decides the launch state from what's on disk, so the first frame is
@@ -37,6 +40,7 @@ final class SessionStore {
         vault = MediaVault(api: api)
         notes = NotesStore(api: api, vault: vault)
         photos = PhotosStore(api: api, vault: vault)
+        contacts = ContactsStore(api: api, vault: vault)
         if KeychainStore.authToken == nil {
             state = .signedOut
         } else if let cached = Self.cachedUser {
@@ -83,6 +87,7 @@ final class SessionStore {
         KeychainStore.kekId = nil
         notes.reset()
         photos.reset()
+        contacts.reset()
         setUser(auth.user)
         // Like the Android app: fetch the KEK once at login and keep it. If this
         // fails (offline), MediaVault fetches it the first time it's needed.
@@ -99,6 +104,7 @@ final class SessionStore {
         Task { [vault] in await vault.reset() }
         notes.reset()
         photos.reset()
+        contacts.reset()
         UserDefaults.standard.removeObject(forKey: Self.cachedUserKey)
         state = .signedOut
     }

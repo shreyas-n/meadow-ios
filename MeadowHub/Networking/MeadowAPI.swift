@@ -101,6 +101,50 @@ struct MeadowAPI: Sendable {
         return URL(string: response.downloadUrl)
     }
 
+    // MARK: Contacts
+
+    /// A page of contacts in the Meadow's order. The cursor is the last contact's id.
+    func contacts(after cursor: String?) async throws -> ContactListResponse {
+        var query = ["sortByPriority": "true"]
+        if let cursor { query["cursor"] = cursor }
+        return try await client.get("contacts", query: query)
+    }
+
+    func createContact(_ body: ContactBody) async throws -> ContactJSON {
+        let response: ContactResponse = try await client.post("contacts", body: body)
+        return response.contact
+    }
+
+    func updateContact(id: String, _ body: ContactBody) async throws -> ContactJSON {
+        let response: ContactResponse = try await client.put("contacts/\(id)", body: body)
+        return response.contact
+    }
+
+    func deleteContact(id: String) async throws {
+        try await client.delete("contacts/\(id)")
+    }
+
+    /// The order the Meadow shows contacts in.
+    func sortContacts(_ ids: [String]) async throws {
+        let _: EmptyResponse = try await client.put("contacts/sort", body: ["contactIds": ids])
+    }
+
+    /// Where to PUT a new contact photo (plain JPEG, under 2 MB).
+    func contactPhotoUploadURL() async throws -> ContactUploadURLResponse {
+        try await client.post("contacts/uploadURL", body: EmptyBody())
+    }
+
+    /// PUTs a file to a presigned upload URL.
+    func uploadToURL(_ data: Data, to url: URL, contentType: String) async throws {
+        try await client.upload(data, to: url, contentType: contentType)
+    }
+
+    /// The server's hash of a normalized number, so the Meadow can match callers.
+    func hashPhoneNumber(_ number: String) async throws -> String {
+        let response: HashedNumberResponse = try await client.post("contacts/hashPhoneNumber", body: ["phoneNumber": number])
+        return response.hashedNumber
+    }
+
     /// Exactly these contacts can see the Meadow's location.
     func updateFavoriteContacts(_ contactIds: [String]) async throws {
         let _: EmptyResponse = try await client.put("contacts/favorites", body: ["contactIds": contactIds])
