@@ -175,7 +175,10 @@ struct HomeView: View {
         case .photos:
             RecentEmptyCard(icon: "IconPhotos", caption: "No photos yet")
         case .workout(let workout?):
-            RecentWorkoutCard(workout: workout, api: store.api)
+            Button { flow.push(.workout(id: workout.id)) } label: {
+                RecentWorkoutCard(workout: workout, api: store.api)
+            }
+            .buttonStyle(.plain)
         case .workout:
             RecentEmptyCard(icon: "IconFitness", caption: "No workouts yet")
         case .note(let note?, let name, let preview):
@@ -206,8 +209,11 @@ struct HomeView: View {
                                   color: Color.Meadow.red, icon: "IconPhotos")
                     }
                     .buttonStyle(.plain)
-                    StuffTile(title: "Fitness", caption: caption(stats?.workoutCount, "workout", "workouts"),
-                              color: Color.Meadow.blue, icon: "IconFitness")
+                    Button { flow.push(.fitness) } label: {
+                        StuffTile(title: "Fitness", caption: caption(stats?.workoutCount, "workout", "workouts"),
+                                  color: Color.Meadow.blue, icon: "IconFitness")
+                    }
+                    .buttonStyle(.plain)
                 }
                 GridRow {
                     Button { flow.push(.notes) } label: {

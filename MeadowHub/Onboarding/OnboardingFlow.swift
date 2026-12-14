@@ -38,6 +38,9 @@ enum OnboardingRoute: Hashable {
     case photo(id: String)
     case contacts
     case contact(id: String)
+    case fitness
+    case workout(id: String)
+    case fitnessRoute(id: String)
 }
 
 @Observable

@@ -32,6 +32,9 @@ final class SessionStore {
     /// The Meadow's contacts, shared by the list and edit pages.
     let contacts: ContactsStore
 
+    /// Workouts and routes.
+    let fitness: FitnessStore
+
     private static let cachedUserKey = "session.user"
 
     /// Decides the launch state from what's on disk, so the first frame is
@@ -41,6 +44,7 @@ final class SessionStore {
         notes = NotesStore(api: api, vault: vault)
         photos = PhotosStore(api: api, vault: vault)
         contacts = ContactsStore(api: api, vault: vault)
+        fitness = FitnessStore(api: api)
         if KeychainStore.authToken == nil {
             state = .signedOut
         } else if let cached = Self.cachedUser {
@@ -88,6 +92,7 @@ final class SessionStore {
         notes.reset()
         photos.reset()
         contacts.reset()
+        fitness.reset()
         setUser(auth.user)
         // Like the Android app: fetch the KEK once at login and keep it. If this
         // fails (offline), MediaVault fetches it the first time it's needed.
@@ -105,6 +110,7 @@ final class SessionStore {
         notes.reset()
         photos.reset()
         contacts.reset()
+        fitness.reset()
         UserDefaults.standard.removeObject(forKey: Self.cachedUserKey)
         state = .signedOut
     }

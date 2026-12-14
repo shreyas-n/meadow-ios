@@ -14,6 +14,8 @@ enum MeadowButtonKind {
     case success
     /// Light grey, full width ("Reconnect", "Got it").
     case secondary
+    /// Meadow blue, full width ("Add a route").
+    case accent
 }
 
 struct MeadowButtonStyle: ButtonStyle {
@@ -44,7 +46,7 @@ struct MeadowButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         switch kind {
-        case .primary, .success: Color.Meadow.textOnBrand
+        case .primary, .success, .accent: Color.Meadow.textOnBrand
         case .tertiary: tertiaryColor
         case .secondary: Color.Meadow.textPrimary
         }
@@ -56,6 +58,7 @@ struct MeadowButtonStyle: ButtonStyle {
         case .tertiary: .clear
         case .success: pressed ? Color.Meadow.greenPressed : Color.Meadow.green
         case .secondary: pressed ? Color.Meadow.neutral300 : Color.Meadow.controlFill
+        case .accent: Color.Meadow.blue.opacity(pressed ? 0.85 : 1)
         }
     }
 }

@@ -54,6 +54,72 @@ struct MeadowAPI: Sendable {
         try await client.get("fitness/workouts/\(workoutId)/gpx")
     }
 
+    // MARK: Fitness
+
+    func workouts(cursor: String?) async throws -> WorkoutsPage {
+        try await client.get("fitness/workouts", query: cursor.map { ["cursor": $0] } ?? [:])
+    }
+
+    func workoutWithGpx(id: String) async throws -> WorkoutWithGpx {
+        try await client.get("fitness/workouts/\(id)/gpx")
+    }
+
+    func renameWorkout(id: String, name: String) async throws -> FitnessWorkout {
+        let response: WorkoutResponse = try await client.put("fitness/workouts/\(id)", body: ["name": name])
+        return response.workout
+    }
+
+    func deleteWorkout(id: String) async throws {
+        try await client.delete("fitness/workouts/\(id)")
+    }
+
+    func uploadWorkout(id: String, platform: String) async throws -> WorkoutUpload {
+        let response: WorkoutUploadResponse = try await client.post("fitness/workouts/\(id)/uploads/\(platform)", body: EmptyBody())
+        return response.workoutUpload
+    }
+
+    func activeWorkoutUpload(id: String) async throws -> WorkoutUpload? {
+        let response: ActiveWorkoutUploadResponse = try await client.get("fitness/workouts/\(id)/activeUpload")
+        return response.workoutUpload
+    }
+
+    func routes(cursor: String?, query: String?) async throws -> RoutesPage {
+        var params: [String: String] = [:]
+        if let cursor { params["cursor"] = cursor }
+        if let query, !query.isEmpty { params["query"] = query }
+        return try await client.get("fitness/routes", query: params)
+    }
+
+    func routeWithGpx(id: String) async throws -> RouteWithGpx {
+        try await client.get("fitness/routes/\(id)")
+    }
+
+    func renameRoute(id: String, name: String) async throws -> FitnessRoute {
+        let response: RouteResponse = try await client.put("fitness/routes/\(id)", body: ["name": name])
+        return response.route
+    }
+
+    func deleteRoute(id: String) async throws {
+        try await client.delete("fitness/routes/\(id)")
+    }
+
+    func routeUploadURL() async throws -> RouteUploadURLResponse {
+        try await client.post("fitness/routes/uploadURL", body: EmptyBody())
+    }
+
+    func createRoute(_ body: CreateRouteBody) async throws -> FitnessRoute {
+        let response: RouteResponse = try await client.post("fitness/routes", body: body)
+        return response.route
+    }
+
+    /// The town a point is in (Google's "locality").
+    func locality(latitude: Double, longitude: Double) async throws -> String? {
+        let response: LocationComponentsResponse = try await client.get(
+            "maps/locationComponents", query: ["lat": String(latitude), "lng": String(longitude)]
+        )
+        return response.components.first { $0.types.contains("locality") }?.longName
+    }
+
     // MARK: Device page
 
     /// nil when the user has no Meadow activated.

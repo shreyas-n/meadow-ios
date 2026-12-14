@@ -97,6 +97,12 @@ private struct OnboardingNavigation: View {
             PhotosPage(store: session.photos)
         case .photo(let id):
             PhotoViewerPage(startId: id, store: session.photos)
+        case .fitness:
+            FitnessPage(store: session.fitness)
+        case .workout(let id):
+            WorkoutDetailPage(id: id, store: session.fitness)
+        case .fitnessRoute(let id):
+            RouteDetailPage(id: id, store: session.fitness)
         case .contacts:
             ContactsListPage(store: session.contacts)
         case .contact(let id):

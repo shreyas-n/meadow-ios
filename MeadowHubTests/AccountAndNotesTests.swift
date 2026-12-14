@@ -320,3 +320,62 @@ struct ContactFormTests {
         #expect(json["favoriteColor"] == nil)
     }
 }
+
+struct FitnessTests {
+    private func gpx(_ points: [(Double, Double, Double)], name: String? = "Poo Poo Point", src: String? = "AllTrails") -> Data {
+        let pts = points.map { "<trkpt lat=\"\($0.0)\" lon=\"\($0.1)\"><ele>\($0.2)</ele></trkpt>" }.joined()
+        let meta = (name.map { "<name>\($0)</name>" } ?? "") + (src.map { "<src>\($0)</src>" } ?? "")
+        return Data("<?xml version=\"1.0\"?><gpx><trk>\(meta)<trkseg>\(pts)</trkseg></trk></gpx>".utf8)
+    }
+
+    @Test func readsStatsFromAGpx() throws {
+        // ~1.1 km north, climbing 100 m then dropping 20 m.
+        let track = try #require(GPXTrack.parse(gpx([(47.0, -122.0, 100), (47.005, -122.0, 200), (47.01, -122.0, 180)])))
+        #expect(track.name == "Poo Poo Point")
+        #expect(track.source == "AllTrails")
+        let stats = try #require(track.stats)
+        #expect(abs(stats.distanceMeters - 1112) < 5)
+        #expect(stats.altitudeGainMeters == 100)
+        #expect(stats.altitudeLossMeters == 20)
+        #expect(stats.routeType == "pointToPoint")
+    }
+
+    @Test func tellsLoopsFromOutAndBacks() throws {
+        let out: [(Double, Double, Double)] = (0...20).map { (47.0 + Double($0) * 0.0005, -122.0, 0) }
+        let outAndBack = try #require(GPXTrack.parse(gpx(out + out.reversed()))?.stats)
+        #expect(outAndBack.routeType == "outAndBack")
+
+        // A square: up one side, back down another 800 m away.
+        let up = (0...20).map { (47.0 + Double($0) * 0.0005, -122.0, 0.0) }
+        let across = (0...10).map { (47.01, -122.0 + Double($0) * 0.001, 0.0) }
+        let down = (0...20).map { (47.01 - Double($0) * 0.0005, -121.99, 0.0) }
+        let back = (0...10).map { (47.0, -121.99 - Double($0) * 0.001, 0.0) }
+        let loop = try #require(GPXTrack.parse(gpx(up + across + down + back))?.stats)
+        #expect(loop.routeType == "loop")
+    }
+
+    @Test func rejectsFilesWithoutATrack() {
+        #expect(GPXTrack.parse(Data("not xml".utf8))?.stats == nil)
+        #expect(GPXTrack.parse(gpx([(47, -122, 0)]))?.stats == nil)
+    }
+
+    @Test func formatsLikeTheWeb() {
+        #expect(FitnessFormatting.miles(4989) == "3.1")
+        #expect(FitnessFormatting.miles(1609.344) == "1")
+        #expect(FitnessFormatting.feet(61) == "200")
+        #expect(FitnessFormatting.duration(1_495_000) == "24:55")
+        #expect(FitnessFormatting.duration(3_723_000) == "1:02:03")
+        #expect(FitnessFormatting.pace(durationMS: 1_479_000, meters: 4989) == "7:57")
+        #expect(FitnessFormatting.routeLabel("outAndBack") == "Out & back")
+    }
+
+    @Test func datesListsLikeTheWeb() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 12))!
+        let ago = { (days: Double) in now.addingTimeInterval(-days * 86_400).timeIntervalSince1970 }
+        #expect(FitnessFormatting.listDate(ago(0), now: now, calendar: calendar) == "Today")
+        #expect(FitnessFormatting.listDate(ago(1), now: now, calendar: calendar) == "Yesterday")
+        #expect(FitnessFormatting.listDate(ago(12), now: now, calendar: calendar) == "Dec 2nd")
+        #expect(FitnessFormatting.listDate(ago(365), now: now, calendar: calendar) == "Dec 14th, 2025")
+    }
+}
