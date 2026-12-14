@@ -16,26 +16,32 @@ struct ContentView: View {
                 Image("MeadowButterfly")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.Meadow.background.ignoresSafeArea())
-            case .signedIn(let user) where !flow.isSettingUp:
-                LoggedInView(user: user)
-            default:
+            case .signedIn, .signedOut:
                 OnboardingNavigation()
             }
         }
         .animation(.default, value: session.state)
-        .animation(.default, value: flow.isSettingUp)
     }
 }
 
+/// One stack for both states, so "Set up a new Meadow" from Logged in pushes
+/// and pops like any other step instead of swapping out the whole screen.
 private struct OnboardingNavigation: View {
+    @Environment(SessionStore.self) private var session
     @Environment(OnboardingFlow.self) private var flow
 
     var body: some View {
         @Bindable var flow = flow
 
         NavigationStack(path: $flow.path) {
-            WelcomeView()
-                .navigationDestination(for: OnboardingRoute.self, destination: destination)
+            Group {
+                if let user = session.user {
+                    LoggedInView(user: user)
+                } else {
+                    WelcomeView()
+                }
+            }
+            .navigationDestination(for: OnboardingRoute.self, destination: destination)
         }
         .tint(Color.Meadow.textPrimary)
         .fullScreenCover(isPresented: $flow.isScannerPresented) {

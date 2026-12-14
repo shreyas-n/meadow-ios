@@ -24,16 +24,7 @@ enum OnboardingRoute: Hashable {
 
 @Observable
 final class OnboardingFlow {
-    var path: [OnboardingRoute] = [] {
-        didSet {
-            // Popping all the way back to Welcome abandons setup.
-            if path.isEmpty { isSettingUp = false }
-        }
-    }
-
-    /// True from "Set up a new Meadow" until Done. Setup signs the user in
-    /// halfway through, and this keeps the flow on screen until it finishes.
-    private(set) var isSettingUp = false
+    var path: [OnboardingRoute] = []
 
     /// The Meadow being activated, from its QR code (or a meadowhub:// link).
     private(set) var registrationToken: String?
@@ -48,7 +39,6 @@ final class OnboardingFlow {
     func startSetup(registrationToken token: String? = nil) {
         isScannerPresented = false
         registrationToken = token
-        isSettingUp = true
         path = token == nil ? [.setupIntro] : [.setupEmail]
     }
 
@@ -63,7 +53,6 @@ final class OnboardingFlow {
     }
 
     func finish() {
-        isSettingUp = false
         registrationToken = nil
         path = []
     }
