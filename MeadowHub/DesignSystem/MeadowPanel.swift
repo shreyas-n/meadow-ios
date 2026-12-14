@@ -23,11 +23,20 @@ struct MeadowPanelDivider: View {
     /// Rows with a leading icon start the line under their text.
     var leadingInset: CGFloat = 16
 
+    @Environment(\.displayScale) private var displayScale
+
     var body: some View {
         Rectangle()
             .fill(Color.Meadow.neutral200)
-            .frame(height: 0.5)
+            .frame(height: thickness)
             .padding(.leading, leadingInset)
+    }
+
+    /// Figma's 0.5pt, rounded to whole pixels (2px on 3× screens, 1px on 2×).
+    /// 0.5pt is 1.5px on a 3× screen, which blurs across two pixel rows
+    /// differently for each line, so they looked uneven.
+    private var thickness: CGFloat {
+        max(1, (0.5 * displayScale).rounded()) / displayScale
     }
 }
 
