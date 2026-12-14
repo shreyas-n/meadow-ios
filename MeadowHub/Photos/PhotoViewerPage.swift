@@ -45,7 +45,7 @@ struct PhotoViewerPage: View {
         _currentId = State(initialValue: startId)
         _export = State(initialValue: MediaExport(vault: store.vault))
         if let item = store.item(id: startId) {
-            _hero = State(initialValue: store.vault.cachedImage(item))
+            _hero = State(initialValue: Self.heroImage(item, vault: store.vault))
         }
         _heroRect = State(initialValue: store.cellFrames[startId] ?? .zero)
         _heroCorners = State(initialValue: store.cellCorners[startId] ?? RectangleCornerRadii())
@@ -144,7 +144,7 @@ struct PhotoViewerPage: View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(store.items) { item in
-                    PhotoViewerItem(item: item, vault: store.vault) { zoomed in
+                    PhotoViewerItem(item: item, vault: store.vault, loadsFullSize: phase != .opening) { zoomed in
                         if item.id == currentId { isZoomed = zoomed }
                     }
                     .containerRelativeFrame([.horizontal, .vertical])
@@ -211,7 +211,7 @@ struct PhotoViewerPage: View {
         let spring = Animation.spring(duration: 0.42, bounce: 0.12)
         guard let hero, !heroRect.isEmpty else {
             // Nothing in memory to fly in: just fade up.
-            withAnimation(.easeOut(duration: 0.25)) { backdrop = 1; chrome = 1 } completion: { phase = .open }
+            withAnimation(.easeOut(duration: 0.25)) { backdrop = 1; chrome = 1 } completion: { didOpen() }
             return
         }
         withAnimation(spring) {
@@ -219,16 +219,22 @@ struct PhotoViewerPage: View {
             heroCorners = RectangleCornerRadii()
             backdrop = 1
         } completion: {
-            phase = .open
+            didOpen()
         }
         withAnimation(.easeOut(duration: 0.25).delay(0.12)) { chrome = 1 }
+    }
+
+    /// The photo has landed: now load it full size and decrypt the neighbors.
+    private func didOpen() {
+        phase = .open
+        prefetchAround()
     }
 
     /// Back, or a swipe down: the photo shrinks into its cell (if it's on
     /// screen in the grid) while everything else fades away.
     private func close() {
         guard phase == .open || phase == .dragging, let current else { onClose(); return }
-        let image = store.vault.cachedImage(current)
+        let image = Self.heroImage(current, vault: store.vault)
         if phase == .open {
             heroRect = image.map(fittedRect(for:)) ?? .zero
         }
@@ -261,7 +267,7 @@ struct PhotoViewerPage: View {
                 let t = value.translation
                 if phase == .open {
                     guard !isZoomed, t.height > 0, abs(t.height) > abs(t.width) * 1.2,
-                          let current, let image = store.vault.cachedImage(current) else { return }
+                          let current, let image = Self.heroImage(current, vault: store.vault) else { return }
                     hero = image
                     dragStart = fittedRect(for: image)
                     heroRect = dragStart
@@ -297,7 +303,16 @@ struct PhotoViewerPage: View {
     // MARK: Data
 
     /// Decrypts the neighbors, and loads the next page when nearing the end.
+    /// What flies during the transitions: the small grid thumbnail, which
+    /// animates smoothly (a 12MP original drops frames), falling back to the
+    /// full photo only if that's all there is.
+    static func heroImage(_ item: MediaItem, vault: MediaVault) -> UIImage? {
+        vault.cachedThumbnail(item) ?? vault.cachedImage(item)
+    }
+
     private func prefetchAround() {
+        // Not while the photo's flying in: decoding neighbors then steals frames.
+        guard phase != .opening else { return }
         guard let currentId, let index = store.items.firstIndex(where: { $0.id == currentId }) else { return }
         let range = max(0, index - Self.prefetchDistance)...min(store.items.count - 1, index + Self.prefetchDistance)
         // Nearest first.
@@ -398,19 +413,20 @@ private struct PhotoScrubber: View {
 private struct PhotoViewerItem: View {
     let item: MediaItem
     let vault: MediaVault
+    /// False while the photo flies in, so decoding the original doesn't
+    /// compete with the animation.
+    let loadsFullSize: Bool
     var onZoomChange: (Bool) -> Void = { _ in }
 
     @State private var thumbnail: UIImage?
     @State private var image: UIImage?
 
-    init(item: MediaItem, vault: MediaVault, onZoomChange: @escaping (Bool) -> Void) {
+    init(item: MediaItem, vault: MediaVault, loadsFullSize: Bool, onZoomChange: @escaping (Bool) -> Void) {
         self.item = item
         self.vault = vault
+        self.loadsFullSize = loadsFullSize
         self.onZoomChange = onZoomChange
-        // Whatever's already decoded shows on the first frame (the zoom-in).
-        let cached = vault.cachedImage(item)
-        _thumbnail = State(initialValue: cached)
-        _image = State(initialValue: item.isVideo ? nil : vault.cachedThumbnail(item) === cached ? nil : cached)
+        _thumbnail = State(initialValue: vault.cachedThumbnail(item))
     }
     @State private var player: AVPlayer?
     @State private var videoState: VideoState = .idle
@@ -433,7 +449,10 @@ private struct PhotoViewerItem: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: item.id) {
-            thumbnail = await vault.thumbnail(item)
+            if thumbnail == nil { thumbnail = await vault.thumbnail(item) }
+        }
+        .task(id: loadsFullSize ? item.id : nil) {
+            guard loadsFullSize else { return }
             if !item.isVideo {
                 image = await vault.photo(item)
             } else if await vault.hasOriginal(item) {
