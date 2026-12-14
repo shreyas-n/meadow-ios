@@ -4,15 +4,48 @@
 //
 //  "Start your Meadow plan": meadow.so's coupon + Stripe checkout in a web view.
 //  Stripe sends people back to /app/activation/subscribed?token=…; we catch
-//  that and finish natively instead of letting the website do it.
+//  that and finish natively instead of letting the website do it. People who
+//  already have a plan get sent to /finalize by the website, which has already
+//  activated their Meadow.
 //
 
 import SwiftUI
 import WebKit
 
+enum CheckoutResult: Equatable {
+    /// Stripe checkout finished; the app still needs to activate the Meadow.
+    case subscribed
+    /// The website already activated the Meadow; only setup-complete is left.
+    case activated(deviceProfileId: String)
+
+    /// Where meadow.so goes once a plan exists: Stripe's success URL, or
+    /// /finalize when the website found an existing plan and activated.
+    /// nil for any other page.
+    init?(url: URL) {
+        // Stripe's success URL is always meadow.so, even against a local web build.
+        let hosts = [AppConfig.webBaseURL.host(), "meadow.so", "www.meadow.so"]
+        guard hosts.contains(url.host()) else { return nil }
+
+        let path = url.path()
+        if path.hasPrefix("/app/activation/finalize") {
+            let deviceProfileId = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "deviceProfileId" }?.value
+            if let deviceProfileId, !deviceProfileId.isEmpty {
+                self = .activated(deviceProfileId: deviceProfileId)
+            } else {
+                self = .subscribed
+            }
+        } else if path.hasPrefix("/app/activation/subscribed") {
+            self = .subscribed
+        } else {
+            return nil
+        }
+    }
+}
+
 struct PlanCheckoutSheet: View {
     let url: URL
-    let onSubscribed: () -> Void
+    let onComplete: (CheckoutResult) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var isLoading = true
@@ -26,7 +59,7 @@ struct PlanCheckoutSheet: View {
                     url: url,
                     isLoading: $isLoading,
                     loadError: $loadError,
-                    onSubscribed: onSubscribed
+                    onComplete: onComplete
                 )
                 .opacity(loadError == nil ? 1 : 0)
 
@@ -70,7 +103,7 @@ private struct CheckoutWebView: UIViewRepresentable {
     let url: URL
     @Binding var isLoading: Bool
     @Binding var loadError: String?
-    let onSubscribed: () -> Void
+    let onComplete: (CheckoutResult) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -102,10 +135,10 @@ private struct CheckoutWebView: UIViewRepresentable {
         ) async -> WKNavigationActionPolicy {
             guard let url = navigationAction.request.url else { return .allow }
 
-            if Self.isCheckoutComplete(url) {
+            if let result = CheckoutResult(url: url) {
                 if !didFinishCheckout {
                     didFinishCheckout = true
-                    parent.onSubscribed()
+                    parent.onComplete(result)
                 }
                 return .cancel
             }
@@ -129,16 +162,6 @@ private struct CheckoutWebView: UIViewRepresentable {
             guard !didFinishCheckout, (error as NSError).code != NSURLErrorCancelled else { return }
             parent.isLoading = false
             parent.loadError = "Couldn’t load checkout. Please check your connection and try again."
-        }
-
-        /// Where meadow.so goes once a plan exists (Stripe success URL, or the
-        /// website noticing an existing subscription).
-        static func isCheckoutComplete(_ url: URL) -> Bool {
-            let path = url.path()
-            // Stripe's success URL is always meadow.so, even against a local web build.
-            let hosts = [AppConfig.webBaseURL.host(), "meadow.so", "www.meadow.so"]
-            return hosts.contains(url.host())
-                && (path.hasPrefix("/app/activation/subscribed") || path.hasPrefix("/app/activation/finalize"))
         }
     }
 }

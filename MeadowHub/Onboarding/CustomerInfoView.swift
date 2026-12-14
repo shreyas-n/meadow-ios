@@ -45,9 +45,9 @@ struct CustomerInfoView: View {
         .navigationBarBackButtonHidden(phase == .activating)
         .task { await loadExistingInfo() }
         .sheet(item: $checkoutURL) { url in
-            PlanCheckoutSheet(url: url) {
+            PlanCheckoutSheet(url: url) { result in
                 checkoutURL = nil
-                Task { await activate() }
+                Task { await finishCheckout(result) }
             }
         }
     }
@@ -133,8 +133,8 @@ struct CustomerInfoView: View {
         return components.url!
     }
 
-    /// After checkout: wait for the plan to show up, then link the Meadow.
-    private func activate() async {
+    /// After checkout: link the Meadow, unless the website already did (/finalize).
+    private func finishCheckout(_ result: CheckoutResult) async {
         guard let token = flow.registrationToken else {
             errorMessage = SetupError.missingMeadow.localizedDescription
             return
@@ -143,8 +143,14 @@ struct CustomerInfoView: View {
         phase = .activating
         do {
             let activation = ActivationService(api: session.api)
-            try await activation.waitForSubscription()
-            try await activation.activate(registrationToken: token)
+            switch result {
+            case .activated(let deviceProfileId):
+                try await activation.finishSetup(deviceProfileId: deviceProfileId)
+            case .subscribed:
+                // Stripe's webhook can land a moment after the redirect.
+                try await activation.waitForSubscription()
+                try await activation.activate(registrationToken: token)
+            }
             flow.push(.setupDone)
         } catch {
             errorMessage = error.localizedDescription

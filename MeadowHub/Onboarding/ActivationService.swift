@@ -31,4 +31,9 @@ struct ActivationService {
         let response = try await api.startActivation(registrationToken: registrationToken)
         try await api.markSetupComplete(deviceProfileId: response.deviceProfile.id)
     }
+
+    /// For when meadow.so already activated the Meadow (its /finalize step).
+    func finishSetup(deviceProfileId: String) async throws {
+        try await api.markSetupComplete(deviceProfileId: deviceProfileId)
+    }
 }

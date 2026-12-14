@@ -46,3 +46,26 @@ struct AddressEncodingTests {
         #expect(json["city"] as? String == "Bellevue")
     }
 }
+
+struct CheckoutResultTests {
+    @Test func stripeSuccessNeedsActivation() {
+        let url = URL(string: "https://meadow.so/app/activation/subscribed?cs=cs_123&token=123456")!
+        #expect(CheckoutResult(url: url) == .subscribed)
+    }
+
+    @Test func finalizeMeansWebAlreadyActivated() {
+        let url = URL(string: "https://meadow.so/app/activation/finalize?deviceProfileId=abc-123")!
+        #expect(CheckoutResult(url: url) == .activated(deviceProfileId: "abc-123"))
+    }
+
+    @Test func finalizeWithoutProfileFallsBackToActivating() {
+        let url = URL(string: "https://www.meadow.so/app/activation/finalize")!
+        #expect(CheckoutResult(url: url) == .subscribed)
+    }
+
+    @Test func otherPagesAndHostsAreIgnored() {
+        #expect(CheckoutResult(url: URL(string: "https://meadow.so/app/activation/subscribe?token=1")!) == nil)
+        #expect(CheckoutResult(url: URL(string: "https://checkout.stripe.com/c/pay/cs_123")!) == nil)
+        #expect(CheckoutResult(url: URL(string: "https://evil.example/app/activation/finalize?deviceProfileId=x")!) == nil)
+    }
+}
