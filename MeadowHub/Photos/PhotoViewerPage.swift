@@ -22,15 +22,14 @@ struct PhotoViewerPage: View {
 
     // The transition, like Photos: while it runs, a copy of the photo (the
     // "hero") moves between its grid cell and where the pager shows it, and
-    // the pager stays hidden underneath.
+    // the pager stays hidden underneath. The hero and the page background
+    // are UIKit views animated by Core Animation, so they move at the
+    // display's full rate (120Hz on ProMotion) however busy SwiftUI is.
     private enum Phase { case opening, open, dragging, closing }
+    private let startId: String
     @State private var phase: Phase = .opening
-    @State private var hero: UIImage?
-    @State private var heroRect: CGRect = .zero
-    /// The cell's rounded corners at the grid end, square in the viewer.
-    @State private var heroCorners = RectangleCornerRadii()
-    /// The page background and the controls, faded together.
-    @State private var backdrop: Double = 0
+    @State private var hero = PhotoHeroLayer()
+    /// The controls, faded in after the photo starts moving.
     @State private var chrome: Double = 0
     @State private var pagerFrame: CGRect = .zero
     @State private var dragStart: CGRect = .zero
@@ -42,22 +41,18 @@ struct PhotoViewerPage: View {
     init(startId: String, store: PhotosStore, onClose: @escaping () -> Void) {
         self.store = store
         self.onClose = onClose
+        self.startId = startId
         _currentId = State(initialValue: startId)
         _export = State(initialValue: MediaExport(vault: store.vault))
-        if let item = store.item(id: startId) {
-            _hero = State(initialValue: Self.heroImage(item, vault: store.vault))
-        }
-        _heroRect = State(initialValue: store.cellFrames[startId] ?? .zero)
-        _heroCorners = State(initialValue: store.cellCorners[startId] ?? RectangleCornerRadii())
     }
 
     private var current: MediaItem? { currentId.flatMap(store.item(id:)) }
 
     var body: some View {
         ZStack {
-            Color.Meadow.background
-                .opacity(backdrop)
+            UIViewHost(view: hero.backdrop)
                 .ignoresSafeArea()
+                .allowsHitTesting(false)
 
             VStack(spacing: 0) {
                 header
@@ -73,16 +68,9 @@ struct PhotoViewerPage: View {
             }
             .allowsHitTesting(phase == .open || phase == .dragging)
 
-            if phase != .open, let hero {
-                Image(uiImage: hero)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: heroRect.width, height: heroRect.height)
-                    .clipShape(UnevenRoundedRectangle(cornerRadii: heroCorners))
-                    .position(x: heroRect.midX, y: heroRect.midY)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
+            UIViewHost(view: hero.canvas)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
         }
         .task { await open() }
         .mediaExport(export)
@@ -208,26 +196,31 @@ struct PhotoViewerPage: View {
     private func open() async {
         // Wait for the first layout, so we know where the photo ends up.
         while pagerFrame.isEmpty { await Task.yield() }
-        let spring = Animation.spring(duration: 0.42, bounce: 0.12)
-        guard let hero, !heroRect.isEmpty else {
+        withAnimation(.easeOut(duration: 0.25).delay(0.12)) { chrome = 1 }
+        guard let item = store.item(id: startId),
+              let image = Self.heroImage(item, vault: store.vault),
+              let start = store.cellFrames[startId], !start.isEmpty else {
             // Nothing in memory to fly in: just fade up.
-            withAnimation(.easeOut(duration: 0.25)) { backdrop = 1; chrome = 1 } completion: { didOpen() }
+            hero.animate(duration: 0.25, bounce: 0, backdrop: 1) { didOpen() }
             return
         }
-        withAnimation(spring) {
-            heroRect = fittedRect(for: hero)
-            heroCorners = RectangleCornerRadii()
-            backdrop = 1
-        } completion: {
-            didOpen()
-        }
-        withAnimation(.easeOut(duration: 0.25).delay(0.12)) { chrome = 1 }
+        hero.show(image, at: start, corners: store.cellCorners[startId] ?? RectangleCornerRadii())
+        hero.animate(duration: 0.42, bounce: 0.12, to: fittedRect(for: image),
+                     corners: RectangleCornerRadii(), backdrop: 1) { didOpen() }
     }
 
-    /// The photo has landed: now load it full size and decrypt the neighbors.
+    /// The photo has landed: show the pager, then load it full size and
+    /// decrypt the neighbors.
     private func didOpen() {
         phase = .open
+        hidePagerHero()
         prefetchAround()
+    }
+
+    /// The pager draws on SwiftUI's next update, so the hero stays up one
+    /// more turn: overlapping for a frame is invisible, a gap would flash.
+    private func hidePagerHero() {
+        DispatchQueue.main.async { if phase == .open { hero.hide() } }
     }
 
     /// Back, or a swipe down: the photo shrinks into its cell (if it's on
@@ -235,27 +228,26 @@ struct PhotoViewerPage: View {
     private func close() {
         guard phase == .open || phase == .dragging, let current else { onClose(); return }
         let image = Self.heroImage(current, vault: store.vault)
-        if phase == .open {
-            heroRect = image.map(fittedRect(for:)) ?? .zero
-        }
-        hero = image
-        phase = .closing
-
-        let target = store.cellFrames[current.id]
-        let spring = Animation.spring(duration: 0.38, bounce: 0.08)
-        withAnimation(spring) {
-            if let target, image != nil {
-                heroRect = target
-                heroCorners = store.cellCorners[current.id] ?? RectangleCornerRadii()
+        if let image {
+            if phase == .open {
+                hero.show(image, at: fittedRect(for: image), corners: RectangleCornerRadii())
             } else {
-                // No cell to land in: shrink a little and fade.
-                heroRect = heroRect.insetBy(dx: heroRect.width * 0.1, dy: heroRect.height * 0.1)
-                hero = nil
+                hero.setImage(image)
             }
-            backdrop = 0
-            chrome = 0
-        } completion: {
-            onClose()
+        }
+        phase = .closing
+        withAnimation(.easeOut(duration: 0.2)) { chrome = 0 }
+
+        if let target = store.cellFrames[current.id], image != nil {
+            hero.animate(duration: 0.38, bounce: 0.08, to: target,
+                         corners: store.cellCorners[current.id] ?? RectangleCornerRadii(),
+                         backdrop: 0) { onClose() }
+        } else {
+            // No cell to land in: shrink a little and fade.
+            let rect = hero.frame
+            hero.animate(duration: 0.3, bounce: 0,
+                         to: rect.insetBy(dx: rect.width * 0.1, dy: rect.height * 0.1),
+                         backdrop: 0, imageAlpha: 0) { onClose() }
         }
     }
 
@@ -268,19 +260,18 @@ struct PhotoViewerPage: View {
                 if phase == .open {
                     guard !isZoomed, t.height > 0, abs(t.height) > abs(t.width) * 1.2,
                           let current, let image = Self.heroImage(current, vault: store.vault) else { return }
-                    hero = image
                     dragStart = fittedRect(for: image)
-                    heroRect = dragStart
+                    hero.show(image, at: dragStart, corners: RectangleCornerRadii())
                     phase = .dragging
                 }
                 guard phase == .dragging else { return }
                 let progress = min(1, max(0, t.height) / max(1, pagerFrame.height))
                 let scale = 1 - progress * 0.45
                 let size = CGSize(width: dragStart.width * scale, height: dragStart.height * scale)
-                heroRect = CGRect(x: dragStart.midX + t.width - size.width / 2,
-                                  y: dragStart.midY + t.height - size.height / 2,
-                                  width: size.width, height: size.height)
-                backdrop = Double(1 - min(1, progress * 2.2))
+                hero.move(to: CGRect(x: dragStart.midX + t.width - size.width / 2,
+                                     y: dragStart.midY + t.height - size.height / 2,
+                                     width: size.width, height: size.height),
+                          backdrop: 1 - min(1, progress * 2.2))
                 chrome = Double(max(0, 1 - progress * 6))
             }
             .onEnded { value in
@@ -289,12 +280,11 @@ struct PhotoViewerPage: View {
                 if value.translation.height > 110 || flung {
                     close()
                 } else {
-                    withAnimation(.spring(duration: 0.3, bounce: 0.15)) {
-                        heroRect = dragStart
-                        backdrop = 1
-                        chrome = 1
-                    } completion: {
+                    withAnimation(.spring(duration: 0.3, bounce: 0.15)) { chrome = 1 }
+                    hero.animate(duration: 0.3, bounce: 0.15, to: dragStart, backdrop: 1) {
+                        guard phase == .dragging else { return }
                         phase = .open
+                        hidePagerHero()
                     }
                 }
             }
@@ -608,4 +598,97 @@ enum PhotoViewerFormatting {
     static func subtitle(_ item: MediaItem) -> String {
         Date(timeIntervalSince1970: item.createdAt).formatted(date: .omitted, time: .shortened)
     }
+}
+
+/// The viewer's background and the photo that flies between the grid and
+/// the pager. Plain UIKit views animated with UIView springs: Core Animation
+/// runs those on the render server at the display's full rate, so the
+/// transition stays smooth while SwiftUI lays out the pager and strip.
+/// Rects are in window coordinates (SwiftUI's `.global`).
+@MainActor
+final class PhotoHeroLayer {
+    let backdrop = UIView()
+    let canvas = UIView()
+    private let imageView = UIImageView()
+
+    init() {
+        backdrop.backgroundColor = UIColor(Color.Meadow.background)
+        backdrop.alpha = 0
+        backdrop.isUserInteractionEnabled = false
+        canvas.isUserInteractionEnabled = false
+        imageView.contentMode = .scaleAspectFill
+        imageView.clipsToBounds = true
+        imageView.layer.cornerCurve = .continuous
+        imageView.isHidden = true
+        canvas.addSubview(imageView)
+    }
+
+    /// Where the photo is now, mid-flight included.
+    var frame: CGRect {
+        let rect = imageView.layer.presentation()?.frame ?? imageView.frame
+        return canvas.convert(rect, to: nil)
+    }
+
+    func show(_ image: UIImage, at rect: CGRect, corners: RectangleCornerRadii) {
+        UIView.performWithoutAnimation {
+            imageView.layer.removeAllAnimations()
+            imageView.image = image
+            imageView.frame = canvas.convert(rect, from: nil)
+            setMask(for: corners)
+            imageView.layer.cornerRadius = Self.radius(corners)
+            imageView.alpha = 1
+            imageView.isHidden = false
+        }
+    }
+
+    func setImage(_ image: UIImage) { imageView.image = image }
+
+    func hide() { imageView.isHidden = true }
+
+    /// Follows a finger: no animation.
+    func move(to rect: CGRect, backdrop alpha: CGFloat) {
+        UIView.performWithoutAnimation {
+            imageView.frame = canvas.convert(rect, from: nil)
+            backdrop.alpha = alpha
+        }
+    }
+
+    func animate(duration: TimeInterval, bounce: CGFloat, to rect: CGRect? = nil,
+                 corners: RectangleCornerRadii? = nil, backdrop alpha: CGFloat,
+                 imageAlpha: CGFloat = 1, completion: @escaping () -> Void) {
+        // Which corners round is set up front; only the radius animates.
+        if let corners { setMask(for: corners) }
+        UIView.animate(springDuration: duration, bounce: bounce, initialSpringVelocity: 0,
+                       delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            if let rect { self.imageView.frame = self.canvas.convert(rect, from: nil) }
+            if let corners { self.imageView.layer.cornerRadius = Self.radius(corners) }
+            self.imageView.alpha = imageAlpha
+            self.backdrop.alpha = alpha
+        } completion: { _ in
+            completion()
+        }
+    }
+
+    /// Grid cells round some corners by the same amount and leave the rest
+    /// square, which a layer's masked corners can express.
+    private func setMask(for corners: RectangleCornerRadii) {
+        guard Self.radius(corners) > 0 else { return }
+        var mask: CACornerMask = []
+        if corners.topLeading > 0 { mask.insert(.layerMinXMinYCorner) }
+        if corners.topTrailing > 0 { mask.insert(.layerMaxXMinYCorner) }
+        if corners.bottomLeading > 0 { mask.insert(.layerMinXMaxYCorner) }
+        if corners.bottomTrailing > 0 { mask.insert(.layerMaxXMaxYCorner) }
+        imageView.layer.maskedCorners = mask
+    }
+
+    private static func radius(_ corners: RectangleCornerRadii) -> CGFloat {
+        max(corners.topLeading, corners.topTrailing, corners.bottomLeading, corners.bottomTrailing)
+    }
+}
+
+/// Shows a UIKit view that something else owns and animates.
+private struct UIViewHost: UIViewRepresentable {
+    let view: UIView
+    func makeUIView(context: Context) -> UIView { view }
+    func updateUIView(_ uiView: UIView, context: Context) {}
 }
