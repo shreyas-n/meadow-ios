@@ -115,16 +115,24 @@ struct CustomerInfoView: View {
         }
     }
 
-    /// Opens meadow.so signed in as this user, at the step after the info form
-    /// (coupons → Stripe). See meadow-web pages/app/handoff.tsx.
+    /// Opens meadow.so signed in as this user on /app/activation/subscribe, which
+    /// goes straight to Stripe. See meadow-web pages/app/handoff.tsx.
     private func makeCheckoutURL() async throws -> URL {
         guard let token = flow.registrationToken else { throw SetupError.missingMeadow }
+        let discountCode = try await session.api.preOrderDiscountCode().discountCode?.code
         let handoff = try await session.api.createWebHandoff()
 
+        var subscribe = URLComponents()
+        subscribe.path = "/app/activation/subscribe"
+        subscribe.percentEncodedQueryItems = [.strict("token", token)]
+        if let discountCode {
+            subscribe.percentEncodedQueryItems?.append(.strict("code", discountCode))
+        }
+
         var components = URLComponents(url: AppConfig.webBaseURL.appending(path: "app/handoff"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "code", value: handoff.code),
-            URLQueryItem(name: "redirect", value: "/app/activation/plan?token=\(token)"),
+        components.percentEncodedQueryItems = [
+            .strict("code", handoff.code),
+            .strict("redirect", subscribe.string ?? "/app"),
         ]
         return components.url!
     }
@@ -192,4 +200,13 @@ private extension String {
 
 extension URL: @retroactive Identifiable {
     public var id: String { absoluteString }
+}
+
+private extension URLQueryItem {
+    /// Percent-encodes everything but unreserved characters, so "+" and "&"
+    /// survive web servers that read "+" as a space.
+    static func strict(_ name: String, _ value: String) -> URLQueryItem {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return URLQueryItem(name: name, value: value.addingPercentEncoding(withAllowedCharacters: allowed))
+    }
 }

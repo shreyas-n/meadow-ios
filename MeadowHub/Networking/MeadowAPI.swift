@@ -76,4 +76,9 @@ struct MeadowAPI: Sendable {
     func activeSubscription() async throws -> SubscriptionResponse {
         try await client.get("subscriptions")
     }
+
+    /// Finds (and creates if needed) the user's pre-order discount code, if they pre-ordered.
+    func preOrderDiscountCode() async throws -> PreOrderDiscountResponse {
+        try await client.get("subscriptions/discounts/preOrderDiscountCode")
+    }
 }

@@ -42,6 +42,14 @@ struct SubscriptionResponse: Decodable {
     let subscription: Subscription?
 }
 
+struct PreOrderDiscountResponse: Decodable {
+    struct DiscountCode: Decodable {
+        let code: String
+        let bonusMonths: Int?
+    }
+    let discountCode: DiscountCode?
+}
+
 struct DeviceProfileResponse: Decodable {
     struct DeviceProfile: Decodable {
         let id: String
