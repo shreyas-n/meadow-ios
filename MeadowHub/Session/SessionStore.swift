@@ -26,6 +26,9 @@ final class SessionStore {
     /// Decrypted notes, shared by the Notes list and note pages.
     let notes: NotesStore
 
+    /// The photo library, shared by the grid and the viewer.
+    let photos: PhotosStore
+
     private static let cachedUserKey = "session.user"
 
     /// Decides the launch state from what's on disk, so the first frame is
@@ -33,6 +36,7 @@ final class SessionStore {
     init() {
         vault = MediaVault(api: api)
         notes = NotesStore(api: api, vault: vault)
+        photos = PhotosStore(api: api, vault: vault)
         if KeychainStore.authToken == nil {
             state = .signedOut
         } else if let cached = Self.cachedUser {
@@ -78,6 +82,7 @@ final class SessionStore {
         KeychainStore.kek = nil
         KeychainStore.kekId = nil
         notes.reset()
+        photos.reset()
         setUser(auth.user)
         // Like the Android app: fetch the KEK once at login and keep it. If this
         // fails (offline), MediaVault fetches it the first time it's needed.
@@ -93,6 +98,7 @@ final class SessionStore {
         KeychainStore.kekId = nil
         Task { [vault] in await vault.reset() }
         notes.reset()
+        photos.reset()
         UserDefaults.standard.removeObject(forKey: Self.cachedUserKey)
         state = .signedOut
     }

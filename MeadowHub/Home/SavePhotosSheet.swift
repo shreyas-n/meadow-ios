@@ -7,7 +7,6 @@
 //  decrypted originals in the iPhone's Photos library.
 //
 
-import Photos
 import SwiftUI
 
 struct SavePhotosSheet: View {
@@ -24,7 +23,14 @@ struct SavePhotosSheet: View {
     @State private var loadFailed = false
 
     @State private var selected: Set<String> = []
-    @State private var saving: SaveProgress?
+    @State private var export: MediaExport
+
+    init(initialItems: [MediaItem], api: MeadowAPI, vault: MediaVault) {
+        self.initialItems = initialItems
+        self.api = api
+        self.vault = vault
+        _export = State(initialValue: MediaExport(vault: vault))
+    }
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
 
@@ -51,24 +57,16 @@ struct SavePhotosSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "square.and.arrow.down") {
-                        Task { await save() }
+                        export.save(allItems.filter { selected.contains($0.id) })
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color.Meadow.blue)
-                    .disabled(selected.isEmpty || saving != nil)
+                    .disabled(selected.isEmpty || export.progress != nil)
                 }
             }
-            .overlay {
-                if let saving {
-                    SaveProgressCard(progress: saving) {
-                        if saving.isFinished { dismiss() } else { self.saving = nil }
-                    } retry: {
-                        Task { await save(only: saving.failed) }
-                    }
-                }
-            }
+            .mediaExport(export) { dismiss() }
         }
-        .interactiveDismissDisabled(saving?.isFinished == false)
+        .interactiveDismissDisabled(export.progress?.isFinished == false)
         .task {
             selected = Set(initialItems.map(\.id))
             await loadNextPage()
@@ -148,115 +146,6 @@ struct SavePhotosSheet: View {
             hasLoadedFirstPage = true
         } catch {
             loadFailed = true
-        }
-    }
-
-    // MARK: Saving
-
-    private func save(only retryIds: [String]? = nil) async {
-        let byId = Dictionary(allItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let items = (retryIds ?? Array(selected))
-            .compactMap { byId[$0] }
-            .sorted { $0.createdAt < $1.createdAt }
-        guard !items.isEmpty else { return }
-
-        saving = SaveProgress(total: items.count)
-
-        guard await PhotoLibrarySaver.requestAccess() else {
-            saving?.accessDenied = true
-            return
-        }
-
-        for item in items {
-            do {
-                if item.isVideo {
-                    try await PhotoLibrarySaver.saveVideo(at: try await vault.videoFile(item))
-                } else {
-                    try await PhotoLibrarySaver.savePhoto(try await vault.photoData(item))
-                }
-                saving?.saved += 1
-            } catch {
-                saving?.failed.append(item.id)
-            }
-        }
-    }
-}
-
-struct SaveProgress: Equatable {
-    let total: Int
-    var saved = 0
-    var failed: [String] = []
-    var accessDenied = false
-
-    var isFinished: Bool { accessDenied || saved + failed.count == total }
-}
-
-private struct SaveProgressCard: View {
-    let progress: SaveProgress
-    let close: () -> Void
-    let retry: () -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            if progress.accessDenied {
-                Text("Allow Meadow to add photos in Settings to save them to your library.")
-                    .multilineTextAlignment(.center)
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                }
-                .meadowStyle()
-                Button("Close", action: close).meadowStyle(.tertiary)
-            } else if !progress.isFinished {
-                Text("Saving \(min(progress.saved + progress.failed.count + 1, progress.total)) of \(progress.total)…")
-                ProgressView(value: Double(progress.saved + progress.failed.count), total: Double(progress.total))
-                    .tint(Color.Meadow.blue)
-            } else if progress.failed.isEmpty {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Color.Meadow.green)
-                Text("Saved \(HomeFormatting.pluralize(progress.saved, "photo", "photos")) to your library")
-                    .multilineTextAlignment(.center)
-                Button("Done", action: close).meadowStyle()
-            } else {
-                Text("Saved \(progress.saved) of \(progress.total). \(HomeFormatting.pluralize(progress.failed.count, "photo", "photos")) couldn't be saved.")
-                    .multilineTextAlignment(.center)
-                Button("Try again", action: retry).meadowStyle()
-                Button("Close", action: close).meadowStyle(.tertiary)
-            }
-        }
-        .meadowFont(.bodyRegular)
-        .foregroundStyle(Color.Meadow.textPrimary)
-        .padding(24)
-        .frame(maxWidth: 340)
-        .background(Color.Meadow.surface, in: .rect(cornerRadius: 28))
-        .shadow(color: .black.opacity(0.25), radius: 24, y: 4)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.opacity(0.2).ignoresSafeArea())
-    }
-}
-
-/// Writes to the Photos library. Off the main actor: PhotoKit runs the change
-/// block on its own queue.
-nonisolated enum PhotoLibrarySaver {
-    static func requestAccess() async -> Bool {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        return status == .authorized || status == .limited
-    }
-
-    static func savePhoto(_ data: Data) async throws {
-        try await PHPhotoLibrary.shared().performChanges {
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
-        }
-    }
-
-    static func saveVideo(at url: URL) async throws {
-        try await PHPhotoLibrary.shared().performChanges {
-            let options = PHAssetResourceCreationOptions()
-            options.shouldMoveFile = true
-            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: options)
         }
     }
 }

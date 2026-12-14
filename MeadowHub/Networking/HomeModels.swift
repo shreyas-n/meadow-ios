@@ -10,7 +10,7 @@ import Foundation
 
 /// A photo or video. `dek` is the item's AES key wrapped with the user's KEK;
 /// nil means the file isn't encrypted.
-struct MediaItem: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let mediaType: String
     let contentType: String

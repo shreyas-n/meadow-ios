@@ -229,3 +229,39 @@ struct NoteMarkdownTests {
         #expect(NoteMarkdown.applyListEditing(old: "Kal", new: "Kale", caret: 4) == nil)
     }
 }
+
+struct PhotosTests {
+    private func item(_ id: String, _ createdAt: Date) -> MediaItem {
+        MediaItem(id: id, mediaType: "photo", contentType: "image/jpeg", videoDurationMS: nil,
+                  createdAt: createdAt.timeIntervalSince1970, dek: nil)
+    }
+
+    @Test func splitsTodayFromTheRest() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 12))!
+        let sections = PhotosStore.sections(
+            [item("a", now), item("b", now.addingTimeInterval(-60)), item("c", now.addingTimeInterval(-3 * 86_400))],
+            now: now, calendar: calendar
+        )
+        #expect(sections.map(\.title) == ["Today", "All photos"])
+        #expect(sections[0].items.map(\.id) == ["a", "b"])
+        #expect(PhotosStore.sections([item("c", now.addingTimeInterval(-3 * 86_400))], now: now).map(\.title) == ["All photos"])
+    }
+
+    @Test func roundsTheOutsideCornersOfAShortLastRow() {
+        // 5 items in 3 columns: row 0 = 0 1 2, row 1 = 3 4.
+        let c = { PhotoGridCorners.corners(index: $0, count: 5, columns: 3) }
+        #expect(c(0) == .init(topLeading: true))
+        #expect(c(2) == .init(topTrailing: true, bottomTrailing: true))
+        #expect(c(3) == .init(bottomLeading: true))
+        #expect(c(4) == .init(bottomTrailing: true))
+        // One item: all four.
+        #expect(PhotoGridCorners.corners(index: 0, count: 1, columns: 3)
+                == .init(topLeading: true, topTrailing: true, bottomLeading: true, bottomTrailing: true))
+    }
+
+    @Test func formatsVideoDurations() {
+        #expect(PhotoFormatting.duration(42_000) == "0:42")
+        #expect(PhotoFormatting.duration(3_790_000) == "1:03:10")
+    }
+}

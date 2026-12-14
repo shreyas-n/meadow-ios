@@ -93,6 +93,10 @@ private struct OnboardingNavigation: View {
             NotesListPage(store: session.notes)
         case .note(let id):
             NoteDetailPage(noteId: id, store: session.notes)
+        case .photos:
+            PhotosPage(store: session.photos)
+        case .photo(let id):
+            PhotoViewerPage(startId: id, store: session.photos)
         }
     }
 }

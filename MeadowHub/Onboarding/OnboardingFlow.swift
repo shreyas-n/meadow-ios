@@ -34,6 +34,8 @@ enum OnboardingRoute: Hashable {
     case notes
     /// nil = a new note.
     case note(id: String?)
+    case photos
+    case photo(id: String)
 }
 
 @Observable

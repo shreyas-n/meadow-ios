@@ -9,6 +9,7 @@
 import CryptoKit
 import Foundation
 import UIKit
+import UniformTypeIdentifiers
 
 actor MediaVault {
     private let api: MeadowAPI
@@ -25,6 +26,10 @@ actor MediaVault {
     private let photos = NSCache<NSString, UIImage>()
     private var thumbnailTasks: [String: Task<UIImage?, Never>] = [:]
     private let diskCache: URL
+    /// Decrypted originals. In Caches (iOS may clear it), removed at sign-out.
+    private let originals: URL
+    private var originalTasks: [String: Task<URL, Error>] = [:]
+    private static let originalsLimit = 2_000_000_000
 
     init(api: MeadowAPI) {
         self.api = api
@@ -32,6 +37,8 @@ actor MediaVault {
         photos.countLimit = 12
         diskCache = URL.cachesDirectory.appending(path: "thumbnails", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: diskCache, withIntermediateDirectories: true)
+        originals = URL.cachesDirectory.appending(path: "originals", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
     }
 
     // MARK: KEK
@@ -107,7 +114,19 @@ actor MediaVault {
         photos.removeAllObjects()
         try? FileManager.default.removeItem(at: diskCache)
         try? FileManager.default.createDirectory(at: diskCache, withIntermediateDirectories: true)
+        originalTasks.values.forEach { $0.cancel() }
+        originalTasks = [:]
+        try? FileManager.default.removeItem(at: originals)
+        try? FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
     }
+
+    #if DEBUG
+    /// Sample images for previews and screenshots, in place of downloads.
+    func seedPreview(id: String, image: UIImage) {
+        thumbnails.setObject(image, forKey: id as NSString)
+        photos.setObject(image, forKey: id as NSString)
+    }
+    #endif
 
     // MARK: Thumbnails
 
@@ -149,21 +168,90 @@ actor MediaVault {
     /// The original photo as an image, for display. nil if it can't load.
     func photo(_ item: MediaItem) async -> UIImage? {
         if let image = photos.object(forKey: item.id as NSString) { return image }
-        guard let data = try? await photoData(item), let image = UIImage(data: data) else { return nil }
+        guard let data = try? await photoData(item) else { return nil }
+        // Decode off the actor; full-size photos take a moment.
+        guard let image = await Task.detached(priority: .userInitiated, operation: { UIImage(data: data)?.preparingForDisplay() }).value
+        else { return nil }
         photos.setObject(image, forKey: item.id as NSString)
         return image
     }
 
+    /// Decrypts the neighbors of what's on screen ahead of time (photos only:
+    /// a video is decrypted by the server and can take a while).
+    func prefetch(_ items: [MediaItem]) {
+        for item in items where !item.isVideo && photos.object(forKey: item.id as NSString) == nil {
+            Task(priority: .utility) { _ = await photo(item) }
+        }
+    }
+
     /// The original photo, decrypted.
     func photoData(_ item: MediaItem) async throws -> Data {
-        let response = try await api.mediaURL(mediaId: item.id)
-        guard let url = response.downloadUrl.flatMap(URL.init(string:)) else { throw APIError.decoding }
-        return try await decrypted(try await download(url), dek: item.dek)
+        try Data(contentsOf: try await originalFile(item))
+    }
+
+    /// The decrypted original (photo or video) on disk. Decrypted once and kept
+    /// in the originals cache, so viewing, saving and sharing again is instant.
+    /// The file belongs to the cache: copy it, don't move it.
+    func originalFile(_ item: MediaItem) async throws -> URL {
+        let file = originals.appending(path: item.id).appendingPathExtension(Self.fileExtension(item))
+        if FileManager.default.fileExists(atPath: file.path) {
+            try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: file.path)
+            return file
+        }
+        if let task = originalTasks[item.id] { return try await task.value }
+
+        let task = Task<URL, Error> {
+            if item.isVideo {
+                let downloaded = try await downloadVideo(item)
+                try? FileManager.default.removeItem(at: file)
+                try FileManager.default.moveItem(at: downloaded, to: file)
+            } else {
+                let response = try await api.mediaURL(mediaId: item.id)
+                guard let url = response.downloadUrl.flatMap(URL.init(string:)) else { throw APIError.decoding }
+                try await decrypted(try await download(url), dek: item.dek).write(to: file, options: .atomic)
+            }
+            pruneOriginals(keeping: file)
+            return file
+        }
+        originalTasks[item.id] = task
+        defer { originalTasks[item.id] = nil }
+        return try await task.value
+    }
+
+    /// The decrypted video, from the cache. See `originalFile`.
+    func videoFile(_ item: MediaItem) async throws -> URL {
+        try await originalFile(item)
+    }
+
+    /// Whether the original is already decrypted on disk.
+    func hasOriginal(_ item: MediaItem) -> Bool {
+        FileManager.default.fileExists(atPath: originals.appending(path: item.id).appendingPathExtension(Self.fileExtension(item)).path)
+    }
+
+    private static func fileExtension(_ item: MediaItem) -> String {
+        UTType(mimeType: item.contentType)?.preferredFilenameExtension
+            ?? (item.isVideo ? "mp4" : "jpg")
+    }
+
+    /// Keeps the originals cache under its size limit, oldest-used first.
+    private func pruneOriginals(keeping kept: URL) {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        guard let files = try? FileManager.default.contentsOfDirectory(at: originals, includingPropertiesForKeys: keys) else { return }
+        var entries = files.compactMap { url -> (url: URL, size: Int, date: Date)? in
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
+            return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+        }
+        var total = entries.reduce(0) { $0 + $1.size }
+        entries.sort { $0.date < $1.date }
+        for entry in entries where total > Self.originalsLimit && entry.url != kept {
+            try? FileManager.default.removeItem(at: entry.url)
+            total -= entry.size
+        }
     }
 
     /// Downloads a video to a temporary file. The server decrypts videos, so
     /// we hand it the DEK and wait until the file is ready (up to 5 minutes).
-    func videoFile(_ item: MediaItem) async throws -> URL {
+    private func downloadVideo(_ item: MediaItem) async throws -> URL {
         var status = try await startVideoDecryption(item, allowRetry: true)
         let deadline = Date.now.addingTimeInterval(5 * 60)
 
@@ -177,12 +265,7 @@ actor MediaVault {
         guard let url = status.downloadUrl.flatMap(URL.init(string:)) else { throw APIError.decoding }
         let (temporary, response) = try await downloads.download(from: url)
         try Self.checkOK(response)
-
-        let ext = item.contentType.split(separator: "/").last.map(String.init) ?? "mp4"
-        let destination = FileManager.default.temporaryDirectory.appending(path: "\(item.id).\(ext)")
-        try? FileManager.default.removeItem(at: destination)
-        try FileManager.default.moveItem(at: temporary, to: destination)
-        return destination
+        return temporary
     }
 
     private func startVideoDecryption(_ item: MediaItem, allowRetry: Bool) async throws -> DecryptedMediaURLResponse {

@@ -201,8 +201,11 @@ struct HomeView: View {
 
             Grid(horizontalSpacing: 16, verticalSpacing: 16) {
                 GridRow {
-                    StuffTile(title: "Photos", caption: caption(stats?.mediaCount, "item", "items"),
-                              color: Color.Meadow.red, icon: "IconPhotos")
+                    Button { flow.push(.photos) } label: {
+                        StuffTile(title: "Photos", caption: caption(stats?.mediaCount, "item", "items"),
+                                  color: Color.Meadow.red, icon: "IconPhotos")
+                    }
+                    .buttonStyle(.plain)
                     StuffTile(title: "Fitness", caption: caption(stats?.workoutCount, "workout", "workouts"),
                               color: Color.Meadow.blue, icon: "IconFitness")
                 }

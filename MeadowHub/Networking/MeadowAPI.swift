@@ -164,6 +164,11 @@ struct MeadowAPI: Sendable {
         try await client.get("media", query: ["cursor": cursor ?? ""])
     }
 
+    /// Permanently deletes photos and videos.
+    func deleteMedia(ids: [String]) async throws {
+        let _: EmptyResponse = try await client.post("media/bulkDeletion", body: ["ids": ids])
+    }
+
     func thumbnailURL(mediaId: String) async throws -> MediaURLResponse {
         try await client.get("media/\(mediaId)/thumbnailUrl")
     }
