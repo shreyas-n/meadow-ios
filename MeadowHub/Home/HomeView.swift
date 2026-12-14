@@ -19,10 +19,17 @@ struct HomeView: View {
     @State private var isScrolled = false
     @State private var syncDetails: DeviceSyncStatus?
     @State private var photosToSave: [MediaItem]?
+    /// Recent cards are square: 82% of the screen width (so the next one peeks in), at most 360pt.
+    @State private var recentCardSide: CGFloat = 320
 
     init(user: User, session: SessionStore) {
         self.user = user
         _store = State(initialValue: HomeStore(api: session.api, vault: session.vault))
+    }
+
+    init(user: User, store: HomeStore) {
+        self.user = user
+        _store = State(initialValue: store)
     }
 
     var body: some View {
@@ -147,13 +154,15 @@ struct HomeView: View {
             .contentMargins(.horizontal, 16, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                recentCardSide = min((width * 0.82).rounded(), 360)
+            }
         }
     }
 
     private func recentCard(@ViewBuilder _ content: () -> some View) -> some View {
         content()
-            .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.82, 360) }
-            .aspectRatio(1, contentMode: .fit)
+            .frame(width: recentCardSide, height: recentCardSide)
             .clipShape(.rect(cornerRadius: 28))
     }
 
@@ -280,7 +289,8 @@ extension DeviceSyncStatus: Identifiable {
 
 #Preview {
     let session = SessionStore()
-    HomeView(user: User(id: 1, email: "shrey@meadow.so", name: "Shrey"), session: session)
+    HomeView(user: User(id: 1, email: "shrey@meadow.so", name: "Shrey"),
+             store: .preview(api: session.api, vault: session.vault))
         .environment(session)
         .environment(OnboardingFlow())
 }

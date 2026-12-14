@@ -117,3 +117,19 @@ struct HomeFormattingTests {
         #expect(points.last?.latitude == 34.2)
     }
 }
+
+struct HomeDecodingTests {
+    /// Shaped like meadow-backend's MediaBlueprint / WorkoutBlueprint / NoteBlueprint / NoteContentBlueprint output.
+    @Test func decodesRecents() throws {
+        let json = #"""
+        {"photos":[{"id":"m1","mediaType":"photo","contentType":"image/jpeg","videoDurationMS":null,"isWallpaper":false,"createdAt":1765700000,"dek":"abc","dekWrappedByKeyId":"k1"}],
+         "lastWorkout":{"id":"w1","userId":1,"name":"Morning run","workoutType":"run","durationMS":1800000,"distanceMeters":5069.5,"altitudeGainMeters":12.5,"altitudeLossMeters":10,"localId":"l1","startNeighborhoodName":"Echo Park","updatedAt":1765700000,"createdAt":1765700000},
+         "lastNote":{"id":"n1","name":"enc:iv","audioDurationMS":null,"textContentPreview":null,"localId":"l2","noteType":"text","createdAt":1765700000,"updatedAt":1765700001,"dek":"abc","dekWrappedByKeyId":"k1"},
+         "lastNoteContent":{"id":"c1","noteId":"n1","textContent":"enc:iv","textContentPreview":null,"contentType":"text/markdown","dek":"abc","dekWrappedByKeyId":"k1"}}
+        """#
+        let recents = try JSONDecoder().decode(RecentsResponse.self, from: Data(json.utf8))
+        #expect(recents.photos.count == 1)
+        #expect(recents.lastWorkout?.name == "Morning run")
+        #expect(recents.lastNote?.id == "n1")
+    }
+}

@@ -54,8 +54,32 @@ final class HomeStore {
         self.vault = vault
     }
 
+    #if DEBUG
+    /// Fixed data for previews.
+    static func preview(api: MeadowAPI, vault: MediaVault) -> HomeStore {
+        let store = HomeStore(api: api, vault: vault)
+        store.isPreview = true
+        let now = Date.now.timeIntervalSince1970
+        store.recents = .loaded([
+            .workout(Workout(id: "w", name: "Morning run", distanceMeters: 5_069, createdAt: now - 3_600)),
+            .note(Note(id: "n", name: "Groceries", noteType: "text", updatedAt: now - 7_200, dek: nil),
+                  name: "Groceries", preview: "Lime\nCoconut\nBowl\nMango"),
+            .photos([]),
+        ])
+        store.stats = StatSummary(mediaCount: 17_283, workoutCount: 200, noteCount: 278, contactsCount: 49)
+        store.syncStatus = DeviceSyncStatus(status: "synced", error: nil, updatedAt: now - 120)
+        return store
+    }
+
+    /// Previews don't hit the network.
+    var isPreview = false
+    #endif
+
     /// Recents and counts. Keeps what's on screen if a refresh fails.
     func load() async {
+        #if DEBUG
+        if isPreview { return }
+        #endif
         async let recents: Void = loadRecents()
         async let stats: Void = loadStats()
         _ = await (recents, stats)
@@ -63,6 +87,9 @@ final class HomeStore {
 
     /// Refreshes the sync status every 4 seconds until the task is cancelled.
     func pollSyncStatus() async {
+        #if DEBUG
+        if isPreview { return }
+        #endif
         while !Task.isCancelled {
             if let status = try? await api.syncStatus() {
                 syncStatus = status
