@@ -69,6 +69,12 @@ private struct OnboardingNavigation: View {
             CustomerInfoView()
         case .setupDone:
             SetupDoneView()
+        case .device:
+            DevicePage(session: session)
+        case .account:
+            if let user = session.user {
+                AccountPage(user: user, session: session)
+            }
         }
     }
 }

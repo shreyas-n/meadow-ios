@@ -20,6 +20,10 @@ enum OnboardingRoute: Hashable {
     case planIntro
     case customerInfo
     case setupDone
+
+    // Signed in (pushed from Home)
+    case device
+    case account
 }
 
 @Observable

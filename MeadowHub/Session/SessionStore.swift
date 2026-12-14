@@ -91,6 +91,12 @@ final class SessionStore {
         state = .signedOut
     }
 
+    /// After the user changes their name or email.
+    func updateUser(_ user: User) {
+        guard case .signedIn = state else { return }
+        setUser(user)
+    }
+
     private func setUser(_ user: User) {
         UserDefaults.standard.set(try? JSONEncoder().encode(user), forKey: Self.cachedUserKey)
         state = .signedIn(user)

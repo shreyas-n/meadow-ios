@@ -54,6 +54,43 @@ struct MeadowAPI: Sendable {
         try await client.get("fitness/workouts/\(workoutId)/gpx")
     }
 
+    // MARK: Device page
+
+    /// nil when the user has no Meadow activated.
+    func deviceProfile() async throws -> DeviceProfile? {
+        let response: DeviceProfileEnvelope = try await client.get("devices/user/profiles/meadowV1")
+        return response.deviceProfile
+    }
+
+    func renameDevice(deviceProfileId: String, name: String) async throws -> DeviceProfile? {
+        let response: DeviceProfileEnvelope = try await client.put("devices/user/profiles/\(deviceProfileId)", body: ["name": name])
+        return response.deviceProfile
+    }
+
+    func esimPhoneNumber(deviceProfileId: String) async throws -> String? {
+        let response: ESIMEnvelope = try await client.get("devices/user/profiles/\(deviceProfileId)/esim")
+        return response.eSIM?.phoneNumber
+    }
+
+    func mediaInfo(mediaId: String) async throws -> MediaItem {
+        let response: MediaInfoResponse = try await client.get("media/\(mediaId)/info")
+        return response.media
+    }
+
+    /// Favorites are the contacts who can see the Meadow's location.
+    func favoriteContactsCount() async throws -> Int {
+        var count = 0
+        var cursor: String?
+        repeat {
+            var query = ["sortByPriority": "true"]
+            if let cursor { query["cursor"] = cursor }
+            let page: ContactsPage = try await client.get("contacts", query: query)
+            count += page.contacts.filter(\.favorite).count
+            cursor = page.nextCursor
+        } while cursor != nil
+        return count
+    }
+
     // MARK: Media
 
     func mediaList(cursor: String?) async throws -> MediaListResponse {
@@ -120,6 +157,32 @@ struct MeadowAPI: Sendable {
 
     func updateName(_ name: String) async throws {
         let _: EmptyResponse = try await client.put("users/name", body: ["name": name])
+    }
+
+    /// Same as `updateName`, returning the updated user.
+    func renameUser(_ name: String) async throws -> User {
+        let response: UserResponse = try await client.put("users/name", body: ["name": name])
+        return response.user
+    }
+
+    /// Emails a confirmation code to the new address.
+    func requestEmailUpdate(email: String) async throws {
+        let _: EmptyResponse = try await client.post("users/email/update", body: ["email": email])
+    }
+
+    func confirmEmailUpdate(email: String, code: String) async throws -> User {
+        let response: UserResponse = try await client.put("users/email", body: ["token": code, "email": email])
+        return response.user
+    }
+
+    func integrations() async throws -> [IntegrationAccount] {
+        let response: IntegrationsResponse = try await client.get("integrations/user/integrations")
+        return response.accounts
+    }
+
+    func subscriptionPlans() async throws -> [SubscriptionPlansResponse.Plan] {
+        let response: SubscriptionPlansResponse = try await client.get("subscriptions/plans")
+        return response.plans
     }
 
     func updateAddress(_ address: Address) async throws {

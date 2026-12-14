@@ -72,8 +72,13 @@ struct HomeView: View {
 
     private func header(_ store: HomeStore) -> some View {
         HStack {
-            Image("DeviceButton")
-                .accessibilityLabel("Your Meadow")
+            Button {
+                flow.push(.device)
+            } label: {
+                Image("DeviceButton")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Your Meadow")
 
             Spacer(minLength: 8)
 
@@ -103,13 +108,8 @@ struct HomeView: View {
 
             Spacer(minLength: 8)
 
-            Menu {
-                Section(user.email) {
-                    Button("Set up a new Meadow", systemImage: "plus") { flow.startSetup() }
-                    Button("Log out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                        session.signOut()
-                    }
-                }
+            Button {
+                flow.push(.account)
             } label: {
                 Image(systemName: "person.fill")
                     .font(.system(size: 18))
@@ -117,6 +117,7 @@ struct HomeView: View {
                     .frame(width: 52, height: 52)
                     .background(Color.Meadow.neutral200, in: .circle)
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("Account")
         }
         .padding(16)

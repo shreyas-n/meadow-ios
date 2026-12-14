@@ -38,6 +38,10 @@ struct HasDeviceProfileResponse: Decodable {
 struct SubscriptionResponse: Decodable {
     struct Subscription: Decodable {
         let status: String?
+        let planName: String?
+        /// The Stripe price id; match it against /subscriptions/plans for the amount.
+        let price: String?
+        let period: String?
     }
     let subscription: Subscription?
 }
