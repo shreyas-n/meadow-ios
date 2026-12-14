@@ -113,6 +113,7 @@ private struct CheckoutWebView: UIViewRepresentable {
         configuration.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
+        context.coordinator.watchURL(of: webView)
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.load(URLRequest(url: url))
@@ -126,8 +127,27 @@ private struct CheckoutWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var parent: CheckoutWebView
         private var didFinishCheckout = false
+        private var urlObservation: NSKeyValueObservation?
 
         init(_ parent: CheckoutWebView) { self.parent = parent }
+
+        /// meadow.so moves to /finalize with Next.js's client-side router, which
+        /// never asks the navigation delegate, so also watch the URL itself.
+        func watchURL(of webView: WKWebView) {
+            urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated {
+                    guard let self, let url = webView.url, let result = CheckoutResult(url: url) else { return }
+                    webView.stopLoading()
+                    self.complete(result)
+                }
+            }
+        }
+
+        private func complete(_ result: CheckoutResult) {
+            guard !didFinishCheckout else { return }
+            didFinishCheckout = true
+            parent.onComplete(result)
+        }
 
         func webView(
             _ webView: WKWebView,
@@ -136,10 +156,7 @@ private struct CheckoutWebView: UIViewRepresentable {
             guard let url = navigationAction.request.url else { return .allow }
 
             if let result = CheckoutResult(url: url) {
-                if !didFinishCheckout {
-                    didFinishCheckout = true
-                    parent.onComplete(result)
-                }
+                complete(result)
                 return .cancel
             }
             return .allow
