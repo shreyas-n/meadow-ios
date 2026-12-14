@@ -9,42 +9,55 @@ import Observation
 @Observable
 final class SessionStore {
     enum State: Equatable {
-        /// Checking a saved token on launch.
+        /// Only when there's a saved token but no saved user (e.g. after a
+        /// reinstall, since the Keychain outlives UserDefaults).
         case restoring
         case signedOut
         case signedIn(User)
     }
 
-    private(set) var state: State = .restoring
+    private(set) var state: State
 
     let api = MeadowAPI(client: APIClient(tokenProvider: { KeychainStore.authToken }))
 
     private static let cachedUserKey = "session.user"
+
+    /// Decides the launch state from what's on disk, so the first frame is
+    /// already the right screen, with or without a connection.
+    init() {
+        if KeychainStore.authToken == nil {
+            state = .signedOut
+        } else if let cached = Self.cachedUser {
+            state = .signedIn(cached)
+        } else {
+            state = .restoring
+        }
+    }
 
     var user: User? {
         if case .signedIn(let user) = state { return user }
         return nil
     }
 
-    /// Restores the saved session. Offline launches keep the cached user;
-    /// only a rejected token signs out.
+    /// Refreshes the saved user in the background. Only a rejected token signs
+    /// out; a network failure keeps the saved session (and the token, so the
+    /// next launch with a connection can still restore it).
     func restore() async {
-        guard KeychainStore.authToken != nil else {
+        guard let token = KeychainStore.authToken else {
             state = .signedOut
             return
         }
 
-        if let cached = cachedUser {
-            state = .signedIn(cached)
-        }
-
         do {
             let session = try await api.currentSession()
+            // Ignore the answer if the user signed out or in meanwhile.
+            guard KeychainStore.authToken == token else { return }
             setUser(session.user)
         } catch let error as APIError where error.isUnauthorized {
+            guard KeychainStore.authToken == token else { return }
             signOut()
         } catch {
-            if cachedUser == nil { signOut() }
+            if state == .restoring { state = .signedOut }
         }
     }
 
@@ -64,7 +77,7 @@ final class SessionStore {
         state = .signedIn(user)
     }
 
-    private var cachedUser: User? {
+    private static var cachedUser: User? {
         UserDefaults.standard.data(forKey: Self.cachedUserKey)
             .flatMap { try? JSONDecoder().decode(User.self, from: $0) }
     }
