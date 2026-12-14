@@ -80,3 +80,24 @@ extension Button {
     .padding()
     .background(Color.Meadow.background)
 }
+
+/// Tappable cards and tiles (Home's Recent cards and "Your stuff"): the whole
+/// block is the button, and pressing it lays a 10% black wash over it.
+struct PressOverlayButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = 28
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(.black.opacity(configuration.isPressed ? 0.1 : 0))
+                    .allowsHitTesting(false)
+            }
+            .contentShape(.rect(cornerRadius: cornerRadius))
+            .animation(.easeOut(duration: configuration.isPressed ? 0.08 : 0.25), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressOverlayButtonStyle {
+    static var pressOverlay: PressOverlayButtonStyle { PressOverlayButtonStyle() }
+}

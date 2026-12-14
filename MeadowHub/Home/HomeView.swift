@@ -167,28 +167,33 @@ struct HomeView: View {
             .clipShape(.rect(cornerRadius: 28))
     }
 
-    @ViewBuilder
+    /// The whole card opens its page.
     private func recentContent(_ item: RecentItem, store: HomeStore) -> some View {
-        switch item {
-        case .photos(let photos) where !photos.isEmpty:
-            RecentPhotosCard(photos: photos, vault: store.vault) { photosToSave = photos }
-        case .photos:
-            RecentEmptyCard(icon: "IconPhotos", caption: "No photos yet")
-        case .workout(let workout?):
-            Button { flow.push(.workout(id: workout.id)) } label: {
+        Button {
+            switch item {
+            case .photos: flow.push(.photos)
+            case .workout(let workout?): flow.push(.workout(id: workout.id))
+            case .workout: flow.push(.fitness)
+            case .note(let note?, _, _): flow.push(.note(id: note.id))
+            case .note: flow.push(.notes)
+            }
+        } label: {
+            switch item {
+            case .photos(let photos) where !photos.isEmpty:
+                RecentPhotosCard(photos: photos, vault: store.vault) { photosToSave = photos }
+            case .photos:
+                RecentEmptyCard(icon: "IconPhotos", caption: "No photos yet")
+            case .workout(let workout?):
                 RecentWorkoutCard(workout: workout, api: store.api)
-            }
-            .buttonStyle(.plain)
-        case .workout:
-            RecentEmptyCard(icon: "IconFitness", caption: "No workouts yet")
-        case .note(let note?, let name, let preview):
-            Button { flow.push(.note(id: note.id)) } label: {
+            case .workout:
+                RecentEmptyCard(icon: "IconFitness", caption: "No workouts yet")
+            case .note(let note?, let name, let preview):
                 RecentNoteCard(note: note, name: name, preview: preview)
+            case .note:
+                RecentEmptyCard(icon: "IconNotes", caption: "No notes yet")
             }
-            .buttonStyle(.plain)
-        case .note:
-            RecentEmptyCard(icon: "IconNotes", caption: "No notes yet")
         }
+        .buttonStyle(.pressOverlay)
     }
 
     // MARK: Your stuff
@@ -208,24 +213,24 @@ struct HomeView: View {
                         StuffTile(title: "Photos", caption: caption(stats?.mediaCount, "item", "items"),
                                   color: Color.Meadow.red, icon: "IconPhotos")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressOverlay)
                     Button { flow.push(.fitness) } label: {
                         StuffTile(title: "Fitness", caption: caption(stats?.workoutCount, "workout", "workouts"),
                                   color: Color.Meadow.blue, icon: "IconFitness")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressOverlay)
                 }
                 GridRow {
                     Button { flow.push(.notes) } label: {
                         StuffTile(title: "Notes", caption: caption(stats?.noteCount, "item", "items"),
                                   color: Color.Meadow.orangeDark, icon: "IconNotes")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressOverlay)
                     Button { flow.push(.contacts) } label: {
                         StuffTile(title: "Phone", caption: caption(stats?.contactsCount, "contact", "contacts"),
                                   color: Color.Meadow.green, icon: "IconPhone")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressOverlay)
                 }
             }
             .padding(.horizontal, 16)
