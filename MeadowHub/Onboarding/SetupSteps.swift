@@ -86,19 +86,13 @@ struct SetupCodeView: View {
 
     var body: some View {
         CodeStepView(email: email) { code in
-            guard let token = flow.registrationToken else { throw SetupError.missingMeadow }
+            guard flow.registrationToken != nil else { throw SetupError.missingMeadow }
 
             let auth = try await session.api.exchangeActivationCode(activationAuthCodeId: activationAuthCodeId, code: code)
             session.signIn(auth)
 
-            // Already paying (e.g. replacing a Meadow): skip straight to activation.
-            let activation = ActivationService(api: session.api)
-            if try await activation.hasActiveSubscription() {
-                try await activation.activate(registrationToken: token)
-                flow.push(.setupDone)
-            } else {
-                flow.push(.planIntro)
-            }
+            // Everyone goes through /subscribe; the web sends existing subscribers on to /subscribed.
+            flow.push(.planIntro)
         } resend: {
             guard let token = flow.registrationToken else { throw SetupError.missingMeadow }
             activationAuthCodeId = try await session.api

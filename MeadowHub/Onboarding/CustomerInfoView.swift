@@ -101,13 +101,9 @@ struct CustomerInfoView: View {
                 try await session.api.updateName(form.fullName.trimmed)
                 try await session.api.updateAddress(form.address)
 
-                let activation = ActivationService(api: session.api)
-                if try await activation.hasActiveSubscription() {
-                    await activate()
-                } else {
-                    checkoutURL = try await makeCheckoutURL()
-                    phase = .editing
-                }
+                // Always open /subscribe; the web sends existing subscribers on to /subscribed.
+                checkoutURL = try await makeCheckoutURL()
+                phase = .editing
             } catch {
                 errorMessage = error.localizedDescription
                 phase = .editing
