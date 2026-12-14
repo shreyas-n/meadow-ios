@@ -29,6 +29,8 @@ struct NoteDetailPage: View {
     @State private var deleteError: String?
     @State private var audioFile: URL?
     @FocusState private var focus: Field?
+    /// The body editor is UIKit, so it's focused by request.
+    @State private var focusBody = false
 
     enum SaveState: Equatable {
         case idle
@@ -37,7 +39,7 @@ struct NoteDetailPage: View {
         case failed(String)
     }
 
-    private enum Field { case title, body }
+    private enum Field { case title }
 
     /// `noteId` nil starts a new text note; it's created on the first edit.
     init(noteId: String?, store: NotesStore) {
@@ -104,7 +106,7 @@ struct NoteDetailPage: View {
                     .lineLimit(1...3)
                     .focused($focus, equals: .title)
                     .submitLabel(.next)
-                    .onSubmit { if !isAudio { focus = .body } }
+                    .onSubmit { if !isAudio { focusBody = true } }
                     .disabled(isLoading || loadError != nil)
                 saveIndicator
             }
@@ -194,22 +196,7 @@ struct NoteDetailPage: View {
     // MARK: Text
 
     private var editor: some View {
-        TextEditor(text: $text)
-            .meadowFont(.bodyRegular)
-            .foregroundStyle(Color.Meadow.textPrimary)
-            .scrollContentBackground(.hidden)
-            .focused($focus, equals: .body)
-            .padding(.horizontal, 11)
-            .overlay(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text("Start typing here.")
-                        .meadowFont(.bodyRegular)
-                        .foregroundStyle(Color.Meadow.textSecondary)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .allowsHitTesting(false)
-                }
-            }
+        NoteTextView(text: $text, focusRequest: $focusBody)
     }
 
     // MARK: Loading and saving

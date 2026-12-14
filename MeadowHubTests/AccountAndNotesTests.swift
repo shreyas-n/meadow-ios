@@ -183,3 +183,49 @@ struct NoteWaveformTests {
         #expect((levels.min() ?? 1) < 0.2)
     }
 }
+
+struct NoteMarkdownTests {
+    @Test func parsesListLines() {
+        let lines = NoteMarkdown.lines("Groceries\n- Kale\n  - [ ] Banana\n- [x] Pudding")
+        #expect(lines[0].list == nil)
+        #expect(lines[1].list?.marker == .bullet)
+        #expect(lines[2].list?.marker == .unchecked)
+        #expect(lines[2].list?.level == 1)
+        #expect(lines[3].list?.marker == .checked)
+    }
+
+    @Test func togglesCheckboxes() {
+        #expect(NoteMarkdown.toggleCheckbox("- [ ] Kale", lineStart: 0) == "- [x] Kale")
+        #expect(NoteMarkdown.toggleCheckbox("a\n  - [X] Kale", lineStart: 2) == "a\n  - [ ] Kale")
+        #expect(NoteMarkdown.toggleCheckbox("- Kale", lineStart: 0) == nil)
+    }
+
+    @Test func enterContinuesTheList() {
+        let checklist = NoteMarkdown.applyListEditing(old: "- [x] Kale", new: "- [x] Kale\n", caret: 11)
+        #expect(checklist == .init(text: "- [x] Kale\n- [ ] ", caret: 17))
+        let bullet = NoteMarkdown.applyListEditing(old: "  - Kale", new: "  - Kale\n", caret: 9)
+        #expect(bullet == .init(text: "  - Kale\n  - ", caret: 13))
+    }
+
+    @Test func enterOnAnEmptyItemEndsTheList() {
+        let edit = NoteMarkdown.applyListEditing(old: "- Kale\n- ", new: "- Kale\n- \n", caret: 10)
+        #expect(edit == .init(text: "- Kale\n", caret: 7))
+    }
+
+    @Test func backspaceRemovesOrOutdentsTheMarker() {
+        // Deleting the space after "- [ ]" on a top-level item drops the marker.
+        let removed = NoteMarkdown.applyListEditing(old: "- [ ] Kale", new: "- [ ]Kale", caret: 5)
+        #expect(removed == .init(text: "Kale", caret: 0))
+        let outdented = NoteMarkdown.applyListEditing(old: "  - Kale", new: "  -Kale", caret: 3)
+        #expect(outdented == .init(text: "- Kale", caret: 2))
+    }
+
+    @Test func bracketsBecomeACheckbox() {
+        let edit = NoteMarkdown.applyListEditing(old: "[]", new: "[] ", caret: 3)
+        #expect(edit == .init(text: "- [ ] ", caret: 6))
+    }
+
+    @Test func plainTypingIsLeftAlone() {
+        #expect(NoteMarkdown.applyListEditing(old: "Kal", new: "Kale", caret: 4) == nil)
+    }
+}

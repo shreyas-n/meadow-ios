@@ -102,7 +102,7 @@ final class NotesStore {
     func load(id: String) async throws -> (NoteItem, text: String?, content: NoteContent?) {
         #if DEBUG
         if isPreview, let item = item(id: id) {
-            return (item, item.isAudio ? nil : "Kale\nBanana\nFrozen berries\nApple sauce\nPudding", nil)
+            return (item, item.isAudio ? nil : "For the week\n- [ ] Kale\n- [x] Banana\n- [ ] Frozen berries\n  - Blueberries\n  - Mango\n- Apple sauce\nThat's it", nil)
         }
         #endif
         let response = try await api.note(id: id)
