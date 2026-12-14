@@ -7,10 +7,15 @@
 //  full-screen viewer so both page through the same list.
 //
 
-import Foundation
+import SwiftUI
 
 @Observable
 final class PhotosStore {
+    /// The grid's namespace for the zoom into the viewer and back.
+    @ObservationIgnored var zoomNamespace: Namespace.ID?
+    /// The photo the viewer is on, so the grid can keep it on screen to zoom back to.
+    var viewingId: String?
+
     enum LoadState: Equatable {
         case idle
         case loading

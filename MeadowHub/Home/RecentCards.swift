@@ -16,6 +16,12 @@ struct MediaThumbnail: View {
 
     @State private var image: UIImage?
 
+    init(item: MediaItem, vault: MediaVault) {
+        self.item = item
+        self.vault = vault
+        _image = State(initialValue: vault.cachedThumbnail(item))
+    }
+
     var body: some View {
         Color.Meadow.neutral200
             .overlay {

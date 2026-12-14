@@ -10,6 +10,7 @@
 import SwiftUI
 
 struct PhotosPage: View {
+    @Namespace private var zoomNamespace
     let store: PhotosStore
     @Environment(OnboardingFlow.self) private var flow
 
@@ -82,6 +83,7 @@ struct PhotosPage: View {
     }
 
     private var grid: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
                 ForEach(store.sections) { section in
@@ -93,6 +95,7 @@ struct PhotosPage: View {
                         selected: selected,
                         tap: tap,
                         menu: { contextMenu(for: $0) },
+                        zoomNamespace: zoomNamespace,
                         appear: { item in
                             if item.id == store.items.last?.id { Task { await store.loadMore() } }
                         }
@@ -103,6 +106,13 @@ struct PhotosPage: View {
             }
             .padding(.bottom, 24)
         }
+        // Keep the photo the viewer is on in view, so closing it zooms back
+        // to the right cell.
+        .onChange(of: store.viewingId) { _, id in
+            if let id { proxy.scrollTo(id, anchor: .center) }
+        }
+        }
+        .onAppear { store.zoomNamespace = zoomNamespace }
     }
 
     private func sectionHeader(_ section: PhotosStore.Section) -> some View {
@@ -242,6 +252,7 @@ private struct PhotosSectionGrid<Menu: View>: View {
     let selected: Set<String>
     let tap: (MediaItem) -> Void
     @ViewBuilder let menu: (MediaItem) -> Menu
+    let zoomNamespace: Namespace.ID
     let appear: (MediaItem) -> Void
 
     static var columns: Int { 3 }
@@ -252,6 +263,8 @@ private struct PhotosSectionGrid<Menu: View>: View {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 PhotoGridCell(item: item, vault: vault, isSelected: isSelecting && selected.contains(item.id))
                     .clipShape(Self.corners(index: index, count: items.count, radius: 8))
+                    .matchedTransitionSource(id: item.id, in: zoomNamespace)
+                    .id(item.id)
                     .contentShape(.rect)
                     .onTapGesture { tap(item) }
                     .contextMenu { menu(item) }

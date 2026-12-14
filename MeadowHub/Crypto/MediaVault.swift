@@ -22,8 +22,9 @@ actor MediaVault {
     }()
 
     private var kekTask: Task<SymmetricKey, Error>?
-    private let thumbnails = NSCache<NSString, UIImage>()
-    private let photos = NSCache<NSString, UIImage>()
+    // NSCache is thread-safe, so the views can read it without waiting on the actor.
+    nonisolated(unsafe) private let thumbnails = NSCache<NSString, UIImage>()
+    nonisolated(unsafe) private let photos = NSCache<NSString, UIImage>()
     private var thumbnailTasks: [String: Task<UIImage?, Never>] = [:]
     private let diskCache: URL
     /// Decrypted originals. In Caches (iOS may clear it), removed at sign-out.
@@ -130,7 +131,13 @@ actor MediaVault {
 
     // MARK: Thumbnails
 
-    func cachedThumbnail(_ item: MediaItem) -> UIImage? {
+    /// What's already in memory, right away (so a zoom transition has a picture
+    /// on its first frame): the full photo if it's decoded, else the thumbnail.
+    nonisolated func cachedImage(_ item: MediaItem) -> UIImage? {
+        photos.object(forKey: item.id as NSString) ?? thumbnails.object(forKey: item.id as NSString)
+    }
+
+    nonisolated func cachedThumbnail(_ item: MediaItem) -> UIImage? {
         thumbnails.object(forKey: item.id as NSString)
     }
 
