@@ -6,27 +6,26 @@
 //
 
 import SwiftUI
-import SwiftData
 
 @main
 struct MeadowHubApp: App {
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Item.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
+    @State private var session = SessionStore()
+    @State private var flow = OnboardingFlow()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(session)
+                .environment(flow)
+                // The designs are light-only for now.
+                .preferredColorScheme(.light)
+                .task { await session.restore() }
+                // meadowhub://activate?token=… from meadow.so, or the QR's https link.
+                .onOpenURL { url in
+                    if let token = RegistrationToken.parse(url: url) {
+                        flow.startSetup(registrationToken: token)
+                    }
+                }
         }
-        .modelContainer(sharedModelContainer)
     }
 }

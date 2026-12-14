@@ -5,13 +5,44 @@
 //  Created by Shreyas Narlanka on 11/3/26.
 //
 
+import Foundation
 import Testing
 @testable import MeadowHub
 
-struct MeadowHubTests {
-
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
+struct RegistrationTokenTests {
+    @Test func parsesTheMeadowQRCode() {
+        #expect(RegistrationToken.parse("https://meadow.so/app/activation/start?token=482913") == "482913")
     }
 
+    @Test func parsesTheAppLinkFromTheWebsite() {
+        let url = URL(string: "meadowhub://activate?token=482913")!
+        #expect(RegistrationToken.parse(url: url) == "482913")
+    }
+
+    @Test func acceptsATypedCode() {
+        #expect(RegistrationToken.parse(" 482913 ") == "482913")
+    }
+
+    @Test(arguments: [
+        "https://example.com/app/activation/start?token=482913",
+        "https://meadow.so/app/activation/start",
+        "https://meadow.so/app/activation/start?token=abc",
+        "meadowhub://somewhere-else?token=482913",
+        "hello",
+    ])
+    func rejectsAnythingElse(_ input: String) {
+        #expect(RegistrationToken.parse(input) == nil)
+    }
+}
+
+struct AddressEncodingTests {
+    @Test func sendsNullsForEmptyOptionalFields() throws {
+        let address = Address(line1: "1 Main St", line2: nil, city: "Bellevue", state: nil, postalCode: "98008", country: "US")
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(address)) as! [String: Any]
+
+        // meadow-backend's zod schema uses .nullable(), so the keys must exist.
+        #expect(json["line2"] is NSNull)
+        #expect(json["state"] is NSNull)
+        #expect(json["city"] as? String == "Bellevue")
+    }
 }

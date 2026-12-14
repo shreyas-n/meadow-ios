@@ -2,60 +2,72 @@
 //  ContentView.swift
 //  MeadowHub
 //
-//  Created by Shreyas Narlanka on 11/3/26.
-//
 
 import SwiftUI
-import SwiftData
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query private var items: [Item]
+    @Environment(SessionStore.self) private var session
+    @Environment(OnboardingFlow.self) private var flow
 
     var body: some View {
-        NavigationSplitView {
-            List {
-                ForEach(items) { item in
-                    NavigationLink {
-                        Text("Item at \(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))")
-                    } label: {
-                        Text(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))
-                    }
-                }
-                .onDelete(perform: deleteItems)
+        Group {
+            switch session.state {
+            case .restoring:
+                Image("MeadowButterfly")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.Meadow.background.ignoresSafeArea())
+            case .signedIn(let user) where !flow.isSettingUp:
+                LoggedInView(user: user)
+            default:
+                OnboardingNavigation()
             }
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    EditButton()
-                }
-                ToolbarItem {
-                    Button(action: addItem) {
-                        Label("Add Item", systemImage: "plus")
-                    }
-                }
-            }
-        } detail: {
-            Text("Select an item")
+        }
+        .animation(.default, value: session.state)
+        .animation(.default, value: flow.isSettingUp)
+    }
+}
+
+private struct OnboardingNavigation: View {
+    @Environment(OnboardingFlow.self) private var flow
+
+    var body: some View {
+        @Bindable var flow = flow
+
+        NavigationStack(path: $flow.path) {
+            WelcomeView()
+                .navigationDestination(for: OnboardingRoute.self, destination: destination)
+        }
+        .tint(Color.Meadow.textPrimary)
+        .fullScreenCover(isPresented: $flow.isScannerPresented) {
+            ScanMeadowView { token in flow.didScan(registrationToken: token) }
         }
     }
 
-    private func addItem() {
-        withAnimation {
-            let newItem = Item(timestamp: Date())
-            modelContext.insert(newItem)
-        }
-    }
-
-    private func deleteItems(offsets: IndexSet) {
-        withAnimation {
-            for index in offsets {
-                modelContext.delete(items[index])
-            }
+    @ViewBuilder
+    private func destination(_ route: OnboardingRoute) -> some View {
+        switch route {
+        case .loginEmail:
+            LoginEmailView()
+        case .loginCode(let email, let loginCodeId):
+            LoginCodeView(email: email, loginCodeId: loginCodeId)
+        case .setupIntro:
+            SetupIntroView()
+        case .setupEmail:
+            SetupEmailView()
+        case .setupCode(let email, let activationAuthCodeId):
+            SetupCodeView(email: email, activationAuthCodeId: activationAuthCodeId)
+        case .planIntro:
+            PlanIntroView()
+        case .customerInfo:
+            CustomerInfoView()
+        case .setupDone:
+            SetupDoneView()
         }
     }
 }
 
 #Preview {
     ContentView()
-        .modelContainer(for: Item.self, inMemory: true)
+        .environment(SessionStore())
+        .environment(OnboardingFlow())
 }
