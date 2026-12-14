@@ -11,9 +11,13 @@ import SwiftUI
 
 @Observable
 final class PhotosStore {
-    /// The grid's namespace for the zoom into the viewer and back.
-    @ObservationIgnored var zoomNamespace: Namespace.ID?
-    /// The photo the viewer is on, so the grid can keep it on screen to zoom back to.
+    /// Where each grid cell on screen is (in screen coordinates), so the
+    /// viewer can grow a photo out of its cell and shrink it back in.
+    @ObservationIgnored var cellFrames: [String: CGRect] = [:]
+    /// And each cell's rounded corners, so the photo keeps them as it flies.
+    @ObservationIgnored var cellCorners: [String: RectangleCornerRadii] = [:]
+    /// The photo the viewer is on: the grid hides its cell (the photo is "out"
+    /// of it) and keeps it on screen to land back in.
     var viewingId: String?
 
     enum LoadState: Equatable {

@@ -35,7 +35,6 @@ enum OnboardingRoute: Hashable {
     /// nil = a new note.
     case note(id: String?)
     case photos
-    case photo(id: String)
     case contacts
     case contact(id: String)
     case fitness

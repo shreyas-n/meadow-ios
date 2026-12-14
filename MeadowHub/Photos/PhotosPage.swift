@@ -10,7 +10,6 @@
 import SwiftUI
 
 struct PhotosPage: View {
-    @Namespace private var zoomNamespace
     let store: PhotosStore
     @Environment(OnboardingFlow.self) private var flow
 
@@ -20,6 +19,10 @@ struct PhotosPage: View {
     @State private var pendingDelete: [MediaItem]?
     @State private var isDeleting = false
     @State private var deleteFailed = false
+    @State private var viewer: ViewerStart?
+    @State private var gridFrame: CGRect = .zero
+
+    private struct ViewerStart: Identifiable { let id: String }
 
     init(store: PhotosStore) {
         self.store = store
@@ -45,6 +48,16 @@ struct PhotosPage: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text("Check your connection and try again.")
+            }
+            // No system animation: the viewer animates the photo out of its cell itself.
+            .fullScreenCover(item: $viewer) { start in
+                PhotoViewerPage(startId: start.id, store: store) {
+                    withoutAnimation {
+                        store.viewingId = nil
+                        viewer = nil
+                    }
+                }
+                .presentationBackground(.clear)
             }
             .onChange(of: store.items) { _, items in
                 // Drop selections that were deleted elsewhere.
@@ -95,7 +108,14 @@ struct PhotosPage: View {
                         selected: selected,
                         tap: tap,
                         menu: { contextMenu(for: $0) },
-                        zoomNamespace: zoomNamespace,
+                        hiddenId: store.viewingId,
+                        // The section keeps going while more pages are coming:
+                        // don't round its bottom yet.
+                        isOpenEnded: section.id == store.sections.last?.id && store.hasMore,
+                        onFrame: { id, frame, corners in
+                            store.cellFrames[id] = frame
+                            store.cellCorners[id] = corners
+                        },
                         appear: { item in
                             if item.id == store.items.last?.id { Task { await store.loadMore() } }
                         }
@@ -106,13 +126,16 @@ struct PhotosPage: View {
             }
             .padding(.bottom, 24)
         }
-        // Keep the photo the viewer is on in view, so closing it zooms back
-        // to the right cell.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { gridFrame = $0 }
+        // Under the viewer, keep the photo it's on in view so closing lands
+        // in the right cell.
         .onChange(of: store.viewingId) { _, id in
-            if let id { proxy.scrollTo(id, anchor: .center) }
+            guard let id else { return }
+            let visible = gridFrame.insetBy(dx: 0, dy: 40)
+            if let frame = store.cellFrames[id], visible.contains(frame) { return }
+            proxy.scrollTo(id, anchor: .center)
         }
         }
-        .onAppear { store.zoomNamespace = zoomNamespace }
     }
 
     private func sectionHeader(_ section: PhotosStore.Section) -> some View {
@@ -207,7 +230,8 @@ struct PhotosPage: View {
         if isSelecting {
             if selected.contains(item.id) { selected.remove(item.id) } else { selected.insert(item.id) }
         } else {
-            flow.push(.photo(id: item.id))
+            store.cellFrames = store.cellFrames.filter { gridFrame.intersects($0.value) }
+            withoutAnimation { viewer = ViewerStart(id: item.id) }
         }
     }
 
@@ -252,7 +276,9 @@ private struct PhotosSectionGrid<Menu: View>: View {
     let selected: Set<String>
     let tap: (MediaItem) -> Void
     @ViewBuilder let menu: (MediaItem) -> Menu
-    let zoomNamespace: Namespace.ID
+    let hiddenId: String?
+    let isOpenEnded: Bool
+    let onFrame: (String, CGRect?, RectangleCornerRadii?) -> Void
     let appear: (MediaItem) -> Void
 
     static var columns: Int { 3 }
@@ -262,8 +288,10 @@ private struct PhotosSectionGrid<Menu: View>: View {
         LazyVGrid(columns: gridColumns, spacing: 2) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 PhotoGridCell(item: item, vault: vault, isSelected: isSelecting && selected.contains(item.id))
-                    .clipShape(Self.corners(index: index, count: items.count, radius: 8))
-                    .matchedTransitionSource(id: item.id, in: zoomNamespace)
+                    .clipShape(UnevenRoundedRectangle(cornerRadii: radii(index)))
+                    .opacity(item.id == hiddenId ? 0 : 1)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame(item.id, $0, radii(index)) }
+                    .onDisappear { onFrame(item.id, nil, nil) }
                     .id(item.id)
                     .contentShape(.rect)
                     .onTapGesture { tap(item) }
@@ -275,13 +303,21 @@ private struct PhotosSectionGrid<Menu: View>: View {
         }
     }
 
-    static func corners(index: Int, count: Int, radius: CGFloat) -> UnevenRoundedRectangle {
-        let r = PhotoGridCorners.corners(index: index, count: count, columns: columns)
-        return UnevenRoundedRectangle(
-            topLeadingRadius: r.topLeading ? radius : 0,
-            bottomLeadingRadius: r.bottomLeading ? radius : 0,
-            bottomTrailingRadius: r.bottomTrailing ? radius : 0,
-            topTrailingRadius: r.topTrailing ? radius : 0
+    private func radii(_ index: Int) -> RectangleCornerRadii {
+        Self.radii(index: index, count: items.count, openEnded: isOpenEnded)
+    }
+
+    static func radii(index: Int, count: Int, openEnded: Bool, radius: CGFloat = 8) -> RectangleCornerRadii {
+        var r = PhotoGridCorners.corners(index: index, count: count, columns: columns)
+        if openEnded {
+            r.bottomLeading = false
+            r.bottomTrailing = false
+        }
+        return RectangleCornerRadii(
+            topLeading: r.topLeading ? radius : 0,
+            bottomLeading: r.bottomLeading ? radius : 0,
+            bottomTrailing: r.bottomTrailing ? radius : 0,
+            topTrailing: r.topTrailing ? radius : 0
         )
     }
 }
@@ -377,4 +413,12 @@ enum PhotoFormatting {
         let date = Date(timeIntervalSince1970: item.createdAt).formatted(date: .abbreviated, time: .shortened)
         return item.isVideo ? "Video, \(date)" : "Photo, \(date)"
     }
+}
+
+/// Runs a state change with no animation (presenting the viewer's cover, which
+/// animates itself).
+func withoutAnimation(_ body: () -> Void) {
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction, body)
 }

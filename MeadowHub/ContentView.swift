@@ -95,8 +95,6 @@ private struct OnboardingNavigation: View {
             NoteDetailPage(noteId: id, store: session.notes)
         case .photos:
             PhotosPage(store: session.photos)
-        case .photo(let id):
-            PhotoViewerPage(startId: id, store: session.photos)
         case .fitness:
             FitnessPage(store: session.fitness)
         case .workout(let id):

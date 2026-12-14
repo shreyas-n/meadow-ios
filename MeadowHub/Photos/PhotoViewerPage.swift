@@ -12,43 +12,85 @@ import SwiftUI
 
 struct PhotoViewerPage: View {
     let store: PhotosStore
-    @Environment(OnboardingFlow.self) private var flow
-    @Environment(\.dismiss) private var dismiss
+    /// Called once the photo is back in its cell (or faded out).
+    let onClose: () -> Void
 
-    private let startId: String
     @State private var currentId: String?
     @State private var export: MediaExport
     @State private var isConfirmingDelete = false
     @State private var deleteFailed = false
 
+    // The transition, like Photos: while it runs, a copy of the photo (the
+    // "hero") moves between its grid cell and where the pager shows it, and
+    // the pager stays hidden underneath.
+    private enum Phase { case opening, open, dragging, closing }
+    @State private var phase: Phase = .opening
+    @State private var hero: UIImage?
+    @State private var heroRect: CGRect = .zero
+    /// The cell's rounded corners at the grid end, square in the viewer.
+    @State private var heroCorners = RectangleCornerRadii()
+    /// The page background and the controls, faded together.
+    @State private var backdrop: Double = 0
+    @State private var chrome: Double = 0
+    @State private var pagerFrame: CGRect = .zero
+    @State private var dragStart: CGRect = .zero
+    @State private var isZoomed = false
+
     /// How many photos to decrypt ahead on each side.
     static let prefetchDistance = 3
 
-    init(startId: String, store: PhotosStore) {
+    init(startId: String, store: PhotosStore, onClose: @escaping () -> Void) {
         self.store = store
-        self.startId = startId
+        self.onClose = onClose
         _currentId = State(initialValue: startId)
         _export = State(initialValue: MediaExport(vault: store.vault))
+        if let item = store.item(id: startId) {
+            _hero = State(initialValue: store.vault.cachedImage(item))
+        }
+        _heroRect = State(initialValue: store.cellFrames[startId] ?? .zero)
+        _heroCorners = State(initialValue: store.cellCorners[startId] ?? RectangleCornerRadii())
     }
 
     private var current: MediaItem? { currentId.flatMap(store.item(id:)) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            pager
-            PhotoScrubber(items: store.items, vault: store.vault, currentId: $currentId)
-                .padding(.top, 12)
-            actions
+        ZStack {
+            Color.Meadow.background
+                .opacity(backdrop)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                header
+                    .opacity(chrome)
+                pager
+                    .opacity(phase == .open ? 1 : 0)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pagerFrame = $0 }
+                PhotoScrubber(items: store.items, vault: store.vault, currentId: $currentId)
+                    .padding(.top, 12)
+                    .opacity(chrome)
+                actions
+                    .opacity(chrome)
+            }
+            .allowsHitTesting(phase == .open || phase == .dragging)
+
+            if phase != .open, let hero {
+                Image(uiImage: hero)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: heroRect.width, height: heroRect.height)
+                    .clipShape(UnevenRoundedRectangle(cornerRadii: heroCorners))
+                    .position(x: heroRect.midX, y: heroRect.midY)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
         }
-        .meadowPageChrome(title: current.map { PhotoViewerFormatting.title($0) } ?? "")
-        .navigationSubtitle(current.map { PhotoViewerFormatting.subtitle($0) } ?? "")
-        .modifier(ZoomFromGrid(sourceId: currentId ?? startId, namespace: store.zoomNamespace))
+        .task { await open() }
         .mediaExport(export)
         .onChange(of: currentId, initial: true) { _, id in
             store.viewingId = id
+            isZoomed = false
             prefetchAround()
         }
-        .onDisappear { store.viewingId = nil }
         .alert("Are you sure?", isPresented: $isConfirmingDelete, presenting: current) { item in
             Button("Delete", role: .destructive) { Task { await delete(item) } }
             Button("Cancel", role: .cancel) {}
@@ -62,13 +104,51 @@ struct PhotoViewerPage: View {
         }
     }
 
+    // MARK: Layout
+
+    /// Figma: back on the left, the date over the time in the middle.
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button { close() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.Meadow.neutral1000)
+                    .frame(width: 40, height: 40)
+                    .background(Color.Meadow.neutral200, in: .circle)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back")
+
+            VStack(spacing: 2) {
+                Text(current.map { PhotoViewerFormatting.title($0) } ?? " ")
+                    .meadowFont(.bodyRegular)
+                    .foregroundStyle(Color.Meadow.neutral1000)
+                Text(current.map { PhotoViewerFormatting.subtitle($0) } ?? " ")
+                    .meadowFont(.footnote1)
+                    .foregroundStyle(Color.Meadow.neutral600)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            Color.clear.frame(width: 44, height: 44)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 64)
+    }
+
     private var pager: some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(store.items) { item in
-                    PhotoViewerItem(item: item, vault: store.vault)
-                        .containerRelativeFrame([.horizontal, .vertical])
-                        .id(item.id)
+                    PhotoViewerItem(item: item, vault: store.vault) { zoomed in
+                        if item.id == currentId { isZoomed = zoomed }
+                    }
+                    .containerRelativeFrame([.horizontal, .vertical])
+                    .id(item.id)
                 }
             }
             .scrollTargetLayout()
@@ -76,6 +156,8 @@ struct PhotoViewerPage: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $currentId)
         .scrollIndicators(.hidden)
+        .scrollDisabled(phase != .open)
+        .simultaneousGesture(dismissDrag)
     }
 
     /// Figma: delete on the left, share on the right (save sits beside share).
@@ -111,6 +193,109 @@ struct PhotoViewerPage: View {
         .disabled(current == nil)
     }
 
+    // MARK: Transition
+
+    /// Where the pager shows a photo: fitted inside it.
+    private func fittedRect(for image: UIImage) -> CGRect {
+        let bounds = pagerFrame
+        guard image.size.width > 0, image.size.height > 0, bounds.width > 0 else { return bounds }
+        let scale = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        return CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+
+    private func open() async {
+        // Wait for the first layout, so we know where the photo ends up.
+        while pagerFrame.isEmpty { await Task.yield() }
+        let spring = Animation.spring(duration: 0.42, bounce: 0.12)
+        guard let hero, !heroRect.isEmpty else {
+            // Nothing in memory to fly in: just fade up.
+            withAnimation(.easeOut(duration: 0.25)) { backdrop = 1; chrome = 1 } completion: { phase = .open }
+            return
+        }
+        withAnimation(spring) {
+            heroRect = fittedRect(for: hero)
+            heroCorners = RectangleCornerRadii()
+            backdrop = 1
+        } completion: {
+            phase = .open
+        }
+        withAnimation(.easeOut(duration: 0.25).delay(0.12)) { chrome = 1 }
+    }
+
+    /// Back, or a swipe down: the photo shrinks into its cell (if it's on
+    /// screen in the grid) while everything else fades away.
+    private func close() {
+        guard phase == .open || phase == .dragging, let current else { onClose(); return }
+        let image = store.vault.cachedImage(current)
+        if phase == .open {
+            heroRect = image.map(fittedRect(for:)) ?? .zero
+        }
+        hero = image
+        phase = .closing
+
+        let target = store.cellFrames[current.id]
+        let spring = Animation.spring(duration: 0.38, bounce: 0.08)
+        withAnimation(spring) {
+            if let target, image != nil {
+                heroRect = target
+                heroCorners = store.cellCorners[current.id] ?? RectangleCornerRadii()
+            } else {
+                // No cell to land in: shrink a little and fade.
+                heroRect = heroRect.insetBy(dx: heroRect.width * 0.1, dy: heroRect.height * 0.1)
+                hero = nil
+            }
+            backdrop = 0
+            chrome = 0
+        } completion: {
+            onClose()
+        }
+    }
+
+    /// Photos' swipe down to close: the photo follows your finger and gets
+    /// smaller, the page fades, and letting go far enough closes it.
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                let t = value.translation
+                if phase == .open {
+                    guard !isZoomed, t.height > 0, abs(t.height) > abs(t.width) * 1.2,
+                          let current, let image = store.vault.cachedImage(current) else { return }
+                    hero = image
+                    dragStart = fittedRect(for: image)
+                    heroRect = dragStart
+                    phase = .dragging
+                }
+                guard phase == .dragging else { return }
+                let progress = min(1, max(0, t.height) / max(1, pagerFrame.height))
+                let scale = 1 - progress * 0.45
+                let size = CGSize(width: dragStart.width * scale, height: dragStart.height * scale)
+                heroRect = CGRect(x: dragStart.midX + t.width - size.width / 2,
+                                  y: dragStart.midY + t.height - size.height / 2,
+                                  width: size.width, height: size.height)
+                backdrop = Double(1 - min(1, progress * 2.2))
+                chrome = Double(max(0, 1 - progress * 6))
+            }
+            .onEnded { value in
+                guard phase == .dragging else { return }
+                let flung = value.predictedEndTranslation.height - value.translation.height > 120
+                if value.translation.height > 110 || flung {
+                    close()
+                } else {
+                    withAnimation(.spring(duration: 0.3, bounce: 0.15)) {
+                        heroRect = dragStart
+                        backdrop = 1
+                        chrome = 1
+                    } completion: {
+                        phase = .open
+                    }
+                }
+            }
+    }
+
+    // MARK: Data
+
     /// Decrypts the neighbors, and loads the next page when nearing the end.
     private func prefetchAround() {
         guard let currentId, let index = store.items.firstIndex(where: { $0.id == currentId }) else { return }
@@ -131,28 +316,13 @@ struct PhotoViewerPage: View {
             try await store.delete([item.id])
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             if store.items.isEmpty {
-                dismiss()
+                onClose()
             } else {
                 // Show the next one (or the previous, at the end).
                 currentId = store.items[min(index, store.items.count - 1)].id
             }
         } catch {
             deleteFailed = true
-        }
-    }
-}
-
-/// Opens by zooming out of the grid cell, and like Photos, swipe down (or
-/// pinch) to shrink it back into the photo you're on.
-private struct ZoomFromGrid: ViewModifier {
-    let sourceId: String
-    let namespace: Namespace.ID?
-
-    func body(content: Content) -> some View {
-        if let namespace {
-            content.navigationTransition(.zoom(sourceID: sourceId, in: namespace))
-        } else {
-            content
         }
     }
 }
@@ -207,10 +377,11 @@ private struct PhotoScrubber: View {
             if isScrubbing, let id, id != currentId { currentId = id }
         }
         // ...and swiping the photo moves the strip.
-        .onChange(of: currentId, initial: true) { _, id in
+        .onChange(of: currentId) { _, id in
             guard !isScrubbing, id != stripId else { return }
             withAnimation(.snappy) { stripId = id }
         }
+        .onAppear { stripId = currentId }
         .animation(.snappy(duration: 0.2), value: currentId)
         .mask {
             // Thumbnails fade out at both edges.
@@ -227,13 +398,15 @@ private struct PhotoScrubber: View {
 private struct PhotoViewerItem: View {
     let item: MediaItem
     let vault: MediaVault
+    var onZoomChange: (Bool) -> Void = { _ in }
 
     @State private var thumbnail: UIImage?
     @State private var image: UIImage?
 
-    init(item: MediaItem, vault: MediaVault) {
+    init(item: MediaItem, vault: MediaVault, onZoomChange: @escaping (Bool) -> Void) {
         self.item = item
         self.vault = vault
+        self.onZoomChange = onZoomChange
         // Whatever's already decoded shows on the first frame (the zoom-in).
         let cached = vault.cachedImage(item)
         _thumbnail = State(initialValue: cached)
@@ -249,12 +422,11 @@ private struct PhotoViewerItem: View {
             if item.isVideo {
                 video
             } else if let image {
-                ZoomableImage(image: image)
+                ZoomableImage(image: image, onZoomChange: onZoomChange)
             } else if let thumbnail {
                 Image(uiImage: thumbnail)
                     .resizable()
                     .scaledToFit()
-                    .overlay { ProgressView() }
             } else {
                 ProgressView()
             }
@@ -330,6 +502,7 @@ private struct PhotoViewerItem: View {
 /// Pinch and double-tap zoom. At 1× it doesn't scroll, so swipes go to the pager.
 private struct ZoomableImage: UIViewRepresentable {
     let image: UIImage
+    let onZoomChange: (Bool) -> Void
 
     func makeUIView(context: Context) -> ZoomingScrollView {
         ZoomingScrollView()
@@ -337,11 +510,14 @@ private struct ZoomableImage: UIViewRepresentable {
 
     func updateUIView(_ view: ZoomingScrollView, context: Context) {
         view.image = image
+        view.onZoomChange = onZoomChange
     }
 }
 
 final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
     private let imageView = UIImageView()
+    var onZoomChange: (Bool) -> Void = { _ in }
+    private var wasZoomed = false
 
     var image: UIImage? {
         get { imageView.image }
@@ -380,6 +556,14 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        let zoomed = zoomScale > 1.01
+        if zoomed != wasZoomed {
+            wasZoomed = zoomed
+            onZoomChange(zoomed)
+        }
+    }
 
     @objc private func doubleTapped(_ recognizer: UITapGestureRecognizer) {
         if zoomScale > 1 {
