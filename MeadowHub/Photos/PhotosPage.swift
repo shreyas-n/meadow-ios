@@ -307,7 +307,7 @@ private struct PhotosSectionGrid<Menu: View>: View {
         Self.radii(index: index, count: items.count, openEnded: isOpenEnded)
     }
 
-    static func radii(index: Int, count: Int, openEnded: Bool, radius: CGFloat = 8) -> RectangleCornerRadii {
+    static func radii(index: Int, count: Int, openEnded: Bool, radius: CGFloat = 16) -> RectangleCornerRadii {
         var r = PhotoGridCorners.corners(index: index, count: count, columns: columns)
         if openEnded {
             r.bottomLeading = false

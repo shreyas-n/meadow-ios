@@ -66,16 +66,19 @@ struct CodeStepView: View {
         errorMessage = nil
         isResending = true
         Task {
-            defer { isResending = false }
             do {
                 try await resend()
-                code = ""
-                didResend = true
-                try? await Task.sleep(for: .seconds(30))
-                didResend = false
             } catch {
+                isResending = false
                 errorMessage = error.localizedDescription
+                return
             }
+            // Stop the spinner now; the 30 seconds below only keep the button disabled.
+            isResending = false
+            code = ""
+            didResend = true
+            try? await Task.sleep(for: .seconds(30))
+            didResend = false
         }
     }
 }

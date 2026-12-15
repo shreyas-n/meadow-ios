@@ -401,8 +401,9 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "MeadowHub-Info.plist";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Meadow uses your camera to scan the QR code on your Meadow.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Meadow saves photos from your Meadow to your library.";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Meadow uses your camera to scan the QR code on your Meadow device to activate it.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Meadow saves photos from your Meadow device to your library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -436,8 +437,9 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "MeadowHub-Info.plist";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Meadow uses your camera to scan the QR code on your Meadow.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Meadow saves photos from your Meadow to your library.";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Meadow uses your camera to scan the QR code on your Meadow device to activate it.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Meadow saves photos from your Meadow device to your library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

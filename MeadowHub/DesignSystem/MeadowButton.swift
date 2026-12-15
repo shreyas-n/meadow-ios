@@ -16,6 +16,8 @@ enum MeadowButtonKind {
     case secondary
     /// Meadow blue, full width ("Add a route").
     case accent
+    /// Off-white, full width, over a photo (Welcome's "Log in").
+    case onPhoto
 }
 
 struct MeadowButtonStyle: ButtonStyle {
@@ -48,7 +50,7 @@ struct MeadowButtonStyle: ButtonStyle {
         switch kind {
         case .primary, .success, .accent: Color.Meadow.textOnBrand
         case .tertiary: tertiaryColor
-        case .secondary: Color.Meadow.textPrimary
+        case .secondary, .onPhoto: Color.Meadow.textPrimary
         }
     }
 
@@ -59,6 +61,7 @@ struct MeadowButtonStyle: ButtonStyle {
         case .success: pressed ? Color.Meadow.greenPressed : Color.Meadow.green
         case .secondary: pressed ? Color.Meadow.neutral300 : Color.Meadow.controlFill
         case .accent: Color.Meadow.blue.opacity(pressed ? 0.85 : 1)
+        case .onPhoto: pressed ? Color.Meadow.neutral200 : Color.Meadow.neutral50
         }
     }
 }

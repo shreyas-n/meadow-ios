@@ -45,6 +45,11 @@ private struct OnboardingNavigation: View {
             .navigationDestination(for: OnboardingRoute.self, destination: destination)
         }
         .tint(Color.Meadow.textPrimary)
+        // Signing out leaves the signed-in pages (Account, …) on the stack, and
+        // they draw nothing without a user. Go back to Welcome instead.
+        .onChange(of: session.user?.id) { _, id in
+            if id == nil { flow.finish() }
+        }
         .fullScreenCover(isPresented: $flow.isScannerPresented) {
             ScanMeadowView { token in flow.didScan(registrationToken: token) }
         }

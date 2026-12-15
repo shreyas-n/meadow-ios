@@ -26,6 +26,8 @@ final class DevicePageStore {
     private(set) var wallpaper: UIImage?
     /// White clock on dark wallpapers, black on light ones (like the web).
     private(set) var wallpaperIsDark = false
+    /// The media item `wallpaper` was loaded from, so a refresh only fetches it again when it changes.
+    private var wallpaperMediaId: String?
 
     private let api: MeadowAPI
     private let vault: MediaVault
@@ -64,6 +66,7 @@ final class DevicePageStore {
         do {
             guard let profile = try await api.deviceProfile() else {
                 state = .noDevice
+                clearWallpaper()
                 return
             }
             state = .loaded(profile)
@@ -75,6 +78,13 @@ final class DevicePageStore {
             // Keep showing the Meadow if only a refresh failed.
             if profile == nil { state = .failed(error.localizedDescription) }
         }
+    }
+
+    func reset() {
+        state = .loading
+        phoneNumber = nil
+        favoritesCount = nil
+        clearWallpaper()
     }
 
     func rename(to name: String) async throws {
@@ -95,14 +105,23 @@ final class DevicePageStore {
 
     private func loadWallpaper(_ profile: DeviceProfile) async {
         guard let mediaId = profile.wallpaperMediaItemId else {
-            wallpaper = nil
+            clearWallpaper()
             return
         }
+        // Already showing this one: keep it rather than fetching and fading it in again.
+        if mediaId == wallpaperMediaId, wallpaper != nil { return }
         guard let item = try? await api.mediaInfo(mediaId: mediaId),
               let image = await vault.photo(item)
         else { return }
+        wallpaperMediaId = mediaId
         wallpaperIsDark = image.isMostlyDark
         withAnimation(.easeOut(duration: 0.3)) { wallpaper = image }
+    }
+
+    private func clearWallpaper() {
+        wallpaper = nil
+        wallpaperMediaId = nil
+        wallpaperIsDark = false
     }
 }
 
@@ -114,7 +133,9 @@ struct DevicePage: View {
     @State private var showsReactivateSteps = false
 
     init(session: SessionStore) {
-        _store = State(initialValue: DevicePageStore(api: session.api, vault: session.vault))
+        // The session's store, so the page reopens with what it showed last time
+        // (wallpaper included) while it refreshes.
+        _store = State(initialValue: session.device)
     }
 
     init(store: DevicePageStore) {
@@ -142,6 +163,8 @@ struct DevicePage: View {
         .meadowPageChrome()
         .task { await store.load() }
         .refreshable { await store.load() }
+        // Back from Reactivate: show the Meadow that was just activated.
+        .onChange(of: flow.activationCount) { Task { await store.load() } }
         .sheet(isPresented: $isRenaming) {
             TextEditSheet(
                 title: "Rename",
@@ -209,6 +232,10 @@ struct DevicePage: View {
                         MeadowPanelInfoRow(title: "Serial number", value: serial)
                     }
                 }
+
+                Button("Reactivate") { flow.startSetupFromPage() }
+                    .meadowStyle(.secondary)
+                    .padding(.top, 12)
             }
         }
         .padding(.horizontal, 16)
@@ -230,7 +257,7 @@ struct DevicePage: View {
                 .foregroundStyle(Color.Meadow.textPrimary)
 
             VStack(spacing: 16) {
-                Button("Activate your Meadow") { flow.startSetup() }
+                Button("Activate your Meadow") { flow.startSetupFromPage() }
                     .meadowStyle()
                 Text("or")
                     .meadowFont(.bodyRegular)

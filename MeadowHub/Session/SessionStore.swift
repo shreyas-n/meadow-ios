@@ -40,6 +40,8 @@ final class SessionStore {
     let membership: MembershipStore
     /// The account page's plan and Strava rows, kept the same way.
     let account: AccountPageStore
+    /// The device page's Meadow and its wallpaper, kept the same way.
+    let device: DevicePageStore
 
     private static let cachedUserKey = "session.user"
 
@@ -53,6 +55,7 @@ final class SessionStore {
         fitness = FitnessStore(api: api)
         membership = MembershipStore(api: api)
         account = AccountPageStore(api: api, membership: membership)
+        device = DevicePageStore(api: api, vault: vault)
         if KeychainStore.authToken == nil {
             state = .signedOut
         } else if let cached = Self.cachedUser {
@@ -103,6 +106,7 @@ final class SessionStore {
         fitness.reset()
         membership.reset()
         account.reset()
+        device.reset()
         setUser(auth.user)
         // Like the Android app: fetch the KEK once at login and keep it. If this
         // fails (offline), MediaVault fetches it the first time it's needed.
@@ -123,6 +127,7 @@ final class SessionStore {
         fitness.reset()
         membership.reset()
         account.reset()
+        device.reset()
         UserDefaults.standard.removeObject(forKey: Self.cachedUserKey)
         state = .signedOut
     }
